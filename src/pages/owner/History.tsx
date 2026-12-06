@@ -3,6 +3,7 @@ import { useTenantStore } from '../../stores/tenantStore'
 import { supabase } from '../../config/supabase'
 import type { ServiceLog, DailyExpense } from '../../types'
 import { isRealService } from '../../types'
+import { VoidAttentionModal, type VoidTarget } from '../../components/owner/VoidAttentionModal'
 
 // =============================================================================
 // Palette — slate + blue (consistent with LivePanel / Metrics redesign)
@@ -201,6 +202,8 @@ export function History() {
   const [rangeEnd, setRangeEnd] = useState<string>(() => getArgentinaDateString(new Date()))
 
   const [logs, setLogs] = useState<ServiceLogWithBarber[]>([])
+  const [voidTarget, setVoidTarget] = useState<VoidTarget | null>(null)
+  const [voidNotice, setVoidNotice] = useState<string | null>(null)
   const [expenses, setExpenses] = useState<DailyExpense[]>([])
   const [loading, setLoading] = useState(false)
   const [isMobile, setIsMobile] = useState(
@@ -352,6 +355,28 @@ export function History() {
         }}
       />
 
+      {voidNotice && (
+        <div role="status" data-testid="void-notice" style={{ background: '#ECFDF5', border: '1px solid #A7F3D0', borderRadius: '12px', padding: '12px', marginTop: '12px', color: '#047857', fontFamily: 'Space Grotesk, sans-serif', fontSize: '13px' }}>
+          {voidNotice}
+        </div>
+      )}
+
+      {voidTarget && (
+        <VoidAttentionModal
+          target={voidTarget}
+          onClose={() => setVoidTarget(null)}
+          onVoided={(result) => {
+            const recalculated = result.recalculated_appointments ?? 0
+            setVoidNotice(
+              `Atención de ${voidTarget.barberName} anulada.` +
+              (recalculated > 0 ? ` Se recalculó la comisión de ${recalculated} ${recalculated === 1 ? 'atención posterior' : 'atenciones posteriores'}.` : '')
+            )
+            setVoidTarget(null)
+            void loadData()
+          }}
+        />
+      )}
+
       {loading ? (
         <LoadingSpinner />
       ) : logs.length === 0 && expenses.length === 0 ? (
@@ -361,6 +386,7 @@ export function History() {
           logs={logs}
           expenses={expenses}
           isMobile={isMobile}
+          onVoid={(target) => { setVoidNotice(null); setVoidTarget(target) }}
         />
       ) : (
         <RangeView
@@ -719,9 +745,10 @@ type DayViewProps = {
   logs: ServiceLogWithBarber[]
   expenses: DailyExpense[]
   isMobile: boolean
+  onVoid: (target: VoidTarget) => void
 }
 
-function DayView({ logs, expenses, isMobile }: DayViewProps) {
+function DayView({ logs, expenses, isMobile, onVoid }: DayViewProps) {
   // Aggregate totals
   const totalDay = logs.reduce((s, l) => s + (l.price_charged || 0), 0)
   const totalExpenses = expenses.reduce((s, e) => s + (e.amount || 0), 0)
@@ -811,7 +838,7 @@ function DayView({ logs, expenses, isMobile }: DayViewProps) {
       {barberGroups.length > 0 && (
         <div style={{ display: 'flex', flexDirection: 'column', gap: '12px' }}>
           {barberGroups.map((g) => (
-            <BarberDayCard key={g.barberId} group={g} />
+            <BarberDayCard key={g.barberId} group={g} onVoid={onVoid} />
           ))}
         </div>
       )}
@@ -1024,7 +1051,7 @@ type BarberGroupView = {
   appointments: Map<string, ServiceLogWithBarber[]>
 }
 
-function BarberDayCard({ group }: { group: BarberGroupView }) {
+function BarberDayCard({ group, onVoid }: { group: BarberGroupView; onVoid: (target: VoidTarget) => void }) {
   const [expanded, setExpanded] = useState(false)
   const dotColor = getBarberColor(group.barberId, group.barberName)
   const appointments = Array.from(group.appointments.entries())
@@ -1221,6 +1248,26 @@ function BarberDayCard({ group }: { group: BarberGroupView }) {
                     </div>
                   )}
                 </div>
+                {a.logs[0].appointment_id && (
+                  <div style={{ display: 'flex', justifyContent: 'flex-end', marginTop: '10px' }}>
+                    <button
+                      type="button"
+                      aria-label={`Anular ${isProductOnly ? 'venta de productos' : `cliente #${idx + 1}`} de ${group.barberName} de las ${time}`}
+                      onClick={() => onVoid({
+                        appointmentId: a.logs[0].appointment_id as string,
+                        barberName: group.barberName,
+                        label: isProductOnly ? 'Venta de productos' : `Cliente #${idx + 1}`,
+                        time,
+                        total: (isProductOnly ? 0 : total) + othersTotal + tipTotal,
+                        tip: tipTotal,
+                        others: othersTotal,
+                      })}
+                      style={{ background: 'transparent', border: '1px solid #FECACA', color: C.red, borderRadius: '8px', padding: '6px 10px', fontSize: '12px', fontWeight: 600, cursor: 'pointer', fontFamily: 'Space Grotesk, sans-serif' }}
+                    >
+                      Anular
+                    </button>
+                  </div>
+                )}
               </div>
             )
           })}
