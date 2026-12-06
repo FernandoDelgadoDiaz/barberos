@@ -2,7 +2,7 @@
 // Supports only the query-builder surface log-service touches.
 import { randomUUID } from 'node:crypto'
 
-export const db = { tables: {}, users: {}, failInsertOn: null, authUsers: {}, passwordUpdates: [] }
+export const db = { tables: {}, users: {}, failInsertOn: null, authUsers: {}, passwordUpdates: [], rpcCalls: [], rpcResult: null }
 
 export function resetDb(seed) {
   db.tables = structuredClone(seed.tables)
@@ -10,6 +10,8 @@ export function resetDb(seed) {
   db.failInsertOn = null
   db.authUsers = structuredClone(seed.authUsers || {})
   db.passwordUpdates = []
+  db.rpcCalls = []
+  db.rpcResult = null
 }
 
 class Query {
@@ -48,6 +50,10 @@ class Query {
 export function createClient() {
   return {
     from: table => new Query(table),
+    rpc: async (fn, args) => {
+      db.rpcCalls.push({ fn, args })
+      return db.rpcResult ?? { data: null, error: null }
+    },
     auth: {
       getUser: async token => db.users[token] ? { data: { user: db.users[token] }, error: null } : { data: { user: null }, error: { message: 'bad token' } },
       admin: {
