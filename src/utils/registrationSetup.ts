@@ -1,4 +1,5 @@
 // Configuration for NEW registrations only. No financial records are calculated here.
+import { centsToAmount, priceToCents } from './money.ts'
 export type OwnerMode = 'manager' | 'barber_rules' | 'barber_owner100'
 export interface SetupService {
   name: string
@@ -49,13 +50,14 @@ export function validateRegistrationSetup(input: unknown): Result {
     const duration = service.duration_min
     if (!name || name.length > 80 || names.has(name.toLocaleLowerCase('es-AR')))
       return fail('Los nombres de los servicios deben ser únicos y tener hasta 80 caracteres.')
-    if (typeof price !== 'number' || !Number.isFinite(price) || price <= 0 || price > 99999999.99 ||
-      Math.abs(price * 100 - Math.round(price * 100)) > 0.00001)
-      return fail('Cargá un precio mayor a $0, con hasta dos decimales, para cada servicio.')
+    const cents = priceToCents(price)
+    if (cents === null)
+      return fail('Cargá un precio de al menos $0,01, con hasta dos decimales, para cada servicio.')
     if (!isInt(duration, 1, 720))
       return fail('La duración de cada servicio debe estar entre 1 y 720 minutos.')
     names.add(name.toLocaleLowerCase('es-AR'))
-    cleanServices.push({ name, base_price: price, duration_min: duration })
+    // Normalized to exact cents: 0.1 + 0.2 is stored as 0.3, never as float noise.
+    cleanServices.push({ name, base_price: centsToAmount(cents), duration_min: duration })
   }
   if (!isRecord(commission_rules) || commission_rules.resets_daily !== true ||
       !Array.isArray(commission_rules.rules) || commission_rules.rules.length < 1 || commission_rules.rules.length > 20)

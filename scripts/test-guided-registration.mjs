@@ -124,6 +124,9 @@ const invalid = {
   'no services': {...setup,services:[]},
   'zero price': {...setup,services:[{...setup.services[0],base_price:0}]},
   'fractional cents': {...setup,services:[{...setup.services[0],base_price:1.001}]},
+  'price under one cent': {...setup,services:[{...setup.services[0],base_price:0.00000001}]},
+  'price rounding to zero': {...setup,services:[{...setup.services[0],base_price:0.004}]},
+  'price over column maximum': {...setup,services:[{...setup.services[0],base_price:100000000}]},
   'string price': {...setup,services:[{...setup.services[0],base_price:'100'}]},
   'zero duration': {...setup,services:[{...setup.services[0],duration_min:0}]},
   'duplicate service': {...setup,services:[setup.services[0],{...setup.services[0],name:'corte NUEVO'}]},
@@ -151,6 +154,10 @@ await run('Ignore non-allowlisted fields; no cross-tenant injection', async () =
   assert.equal(catalog[0].category,undefined)
   assert.equal(tenant.is_active,true)
   assert.deepEqual(tenant.commission_rules,setup.commission_rules)
+})
+await run('Prices are stored as exact cents (float noise normalized)', async () => {
+  const {catalog} = await success({...setup, services:[{...setup.services[0], base_price: 0.1 + 0.2}, {name:'Minimo', base_price:0.01, duration_min:10}]})
+  assert.deepEqual(catalog.map(c => c.base_price), [0.3, 0.01])
 })
 // P-3: exceptions (not just returned errors) and failures inside the cleanup itself.
 for (const table of ['tenants','profiles','services_catalog']) {
