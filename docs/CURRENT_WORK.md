@@ -1,6 +1,12 @@
 # Barberos — Endurecimiento precomercial
 
-## Estado (21/12/2026, tercera pasada: solo P-3)
+## Estado (21/12/2026, cuarta pasada: P-3, verificación tardía)
+Sobre la auditoría final de `9840fec`: corregido solo el caso pendiente de P-3. Sin fusionar ni publicar; ninguna migración aplicada.
+
+- Después de un alta incierta, el servidor consulta la cuenta por id y marca del intento hasta dos veces, con una espera entre ambas. Si la confirma, completa el alta una sola vez. Si no puede confirmarla, entrega un código de soporte y no afirma que no se guardó nada: una consulta negativa no prueba que la cuenta no exista.
+- Pruebas con el SDK real: escritura tardía con primera consulta negativa, 404 genérico, sus versiones persistentes y validación 422.
+
+## Estado anterior (21/12/2026, tercera pasada: solo P-3)
 Tercera pasada sobre la auditoría independiente del 21/12 a `caa46ed`: se corrigió únicamente P-3 y sus dos errores de pantalla. Los demás puntos aprobados no se tocaron. Sin fusionar ni publicar; ninguna migración aplicada en producción.
 
 - **P-3 — Respuesta de Auth perdida.** Con el SDK real, un error de red o un 502/503/504 al crear la cuenta no es una excepción sino un error "reintentable", y la cuenta puede existir. Ahora el servidor solo da por rechazado un error 4xx de Auth; ante un resultado incierto consulta la cuenta por el id que generó y exige la marca del intento: si es la suya, completa el alta; si no existe, informa que no se guardó nada; si no puede confirmarlo, muestra un código para soporte sin borrar nada. Nunca se busca ni se borra por correo o enlace.
