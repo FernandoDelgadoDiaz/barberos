@@ -1,5 +1,5 @@
 import { randomUUID } from 'node:crypto'
-import { createClient } from '@supabase/supabase-js'
+import { createClient, isAuthApiError } from '@supabase/supabase-js'
 import { validateRegistrationSetup } from '../../src/utils/registrationSetup.ts'
 import { LEGAL_VERSION } from '../../src/legal/legal.ts'
 
@@ -82,6 +82,41 @@ const isSignupCapError = (e: StepError | null | undefined) => Boolean(e?.message
 const isUniqueViolation = (e: StepError | null | undefined) => e?.code === '23505'
 const isEmailTaken = (e: StepError | null | undefined) =>
   e?.code === 'email_exists' || e?.code === 'user_already_exists' || e?.status === 422 && /already/i.test(e?.message ?? '')
+
+/**
+ * Reason codes travel with every refusal so the screen can tell an e-mail
+ * already registered from a slug already taken, and knows when to show the
+ * support reference instead of inviting a blind retry.
+ */
+export type SignupFailureReason = 'email_taken' | 'slug_taken' | 'rate_limited' | 'retry' | 'support'
+
+/**
+ * P-3: whether Auth answered a definitive "no" (nothing was created) or the
+ * outcome is unknown. supabase-js returns network failures and 502/503/504 as an
+ * AuthRetryableFetchError (status 0 or 5xx) instead of throwing, and the account
+ * may already exist on the server. Only an AuthApiError with a 4xx status is a
+ * definitive rejection; anything else must be verified before answering.
+ */
+const isDefinitiveAuthRejection = (e: unknown) =>
+  isAuthApiError(e) && typeof e.status === 'number' && e.status >= 400 && e.status < 500
+
+type AuthCreateCheck = 'ours' | 'absent' | 'unknown'
+
+/**
+ * Look the account up by the id the server generated for this attempt, and
+ * accept it as ours only if it carries this attempt's mark. Never searches by
+ * e-mail: an account with the same address may belong to someone else.
+ */
+async function checkCreatedAccount(userId: string, attemptId: string): Promise<AuthCreateCheck> {
+  try {
+    const { data, error } = await supabase.auth.admin.getUserById(userId)
+    if (data?.user) return data.user.app_metadata?.signup_attempt_id === attemptId ? 'ours' : 'unknown'
+    if (isAuthApiError(error) && (error.status === 404 || error.code === 'user_not_found')) return 'absent'
+    return 'unknown'
+  } catch {
+    return 'unknown'
+  }
+}
 
 /**
  * Undo a partially created signup, newest first. Every step runs even if an
@@ -208,7 +243,7 @@ export const handler = async (event: NetlifyFunctionEvent) => {
       .gte('created_at', since)
     if (recentError) console.error('Signup rate check failed (allowing):', recentError)
     else if ((recentSignups ?? 0) >= MAX_SIGNUPS_PER_HOUR) {
-      return { statusCode: 429, headers, body: JSON.stringify({ error: 'Estamos recibiendo muchos registros. Probá de nuevo en un rato.' }) }
+      return { statusCode: 429, headers, body: JSON.stringify({ error: 'Estamos recibiendo muchos registros. Probá de nuevo en un rato.', reason: 'rate_limited' }) }
     }
 
     // Check if slug already exists
@@ -222,7 +257,7 @@ export const handler = async (event: NetlifyFunctionEvent) => {
       return {
         statusCode: 409,
         headers,
-        body: JSON.stringify({ error: 'Slug already taken' }),
+        body: JSON.stringify({ error: 'Ese enlace ya está en uso. Elegí otro.', reason: 'slug_taken' }),
       }
     }
     if (slugError && slugError.code !== 'PGRST116') { // PGRST116 = no rows returned
@@ -244,60 +279,80 @@ export const handler = async (event: NetlifyFunctionEvent) => {
     const newUserId = randomUUID()
     const newTenantId = randomUUID()
     const created: CreatedIds = {}
-    const fail = async (step: string, detail: unknown, outcome?: { statusCode: number; error: string }) => {
+    const reply = (statusCode: number, reason: SignupFailureReason, error: string, withReference = false) => ({
+      statusCode,
+      headers,
+      body: JSON.stringify(withReference ? { error, reason, reference: attemptId } : { error, reason }),
+    })
+    const needsSupport = () => reply(500, 'support',
+      'No pudimos confirmar si tu barbería se creó. No reintentes con el mismo correo: escribinos a soporte con este código.', true)
+    const fail = async (step: string, detail: unknown, outcome?: { statusCode: number; reason: SignupFailureReason; error: string }) => {
       console.error(`Signup step failed: ${step}`, { attemptId, ...created, detail })
       const problems = await cleanupFailedSignup(created)
       if (problems.length) {
         console.error('Signup attempt needs support review', { attemptId, ...created, problems })
-        return {
-          statusCode: 500,
-          headers,
-          body: JSON.stringify({
-            error: 'No pudimos crear tu barbería y quedó un registro incompleto. Escribinos a soporte con este código antes de reintentar.',
-            reference: attemptId,
-          }),
-        }
+        return reply(500, 'support',
+          'No pudimos crear tu barbería y quedó un registro incompleto. Escribinos a soporte con este código antes de reintentar.', true)
       }
-      return {
-        statusCode: outcome?.statusCode ?? 500,
-        headers,
-        body: JSON.stringify({ error: outcome?.error ?? 'No pudimos crear tu barbería. No se guardó nada: podés intentar de nuevo.' }),
-      }
+      return outcome
+        ? reply(outcome.statusCode, outcome.reason, outcome.error)
+        : reply(500, 'retry', 'No pudimos crear tu barbería. No se guardó nada: podés intentar de nuevo.')
     }
 
     try {
-      // 1. Create auth user (id assigned here, so a lost response is still undoable)
-      created.userId = newUserId
-      const { data: authUser, error: authError } = await supabase.auth.admin.createUser({
-        id: newUserId,
-        email: body.owner_email,
-        password: body.owner_password,
-        email_confirm: !requireEmailVerification(),
-        // P-7: constancia de aceptación en la cuenta, fijada por el servidor
-        // (app_metadata no es editable por el usuario).
-        app_metadata: {
-          terms_version: LEGAL_VERSION,
-          terms_accepted_at: new Date().toISOString(),
-          signup_attempt_id: attemptId,
-          signup_tenant_id: newTenantId,
-        },
-        user_metadata: {
-          name: body.owner_name,
-          role: 'owner'
-        }
-      })
+      // 1. Create auth user (id assigned here, so a lost response can be verified)
+      let authUser: { user: { id: string } | null } | null = null
+      let authError: unknown = null
+      try {
+        const res = await supabase.auth.admin.createUser({
+          id: newUserId,
+          email: body.owner_email,
+          password: body.owner_password,
+          email_confirm: !requireEmailVerification(),
+          // P-7: constancia de aceptación en la cuenta, fijada por el servidor
+          // (app_metadata no es editable por el usuario).
+          app_metadata: {
+            terms_version: LEGAL_VERSION,
+            terms_accepted_at: new Date().toISOString(),
+            signup_attempt_id: attemptId,
+            signup_tenant_id: newTenantId,
+          },
+          user_metadata: {
+            name: body.owner_name,
+            role: 'owner'
+          }
+        })
+        authUser = res.data
+        authError = res.error
+      } catch (thrown) {
+        authError = thrown
+      }
 
       if (authError || !authUser?.user) {
-        // Auth answered with an error: nothing was created. An existing account is
-        // never touched (it may be someone else's, or an earlier incomplete signup).
         console.error('Auth create error:', { attemptId, authError })
-        delete created.userId
-        if (isEmailTaken(authError)) {
-          return { statusCode: 409, headers, body: JSON.stringify({ error: 'Ya hay una cuenta con este correo. Si ya creaste tu barbería, ingresá desde el login. Si el registro anterior quedó incompleto, escribinos a soporte.' }) }
+        // An existing account is never touched (it may be someone else's, or an
+        // earlier incomplete signup): definitive refusal, nothing was created.
+        if (isEmailTaken(authError as StepError)) {
+          return reply(409, 'email_taken', 'Ya hay una cuenta con este correo. Si ya creaste tu barbería, ingresá desde el login. Si el registro anterior quedó incompleto, escribinos a soporte.')
         }
-        return { statusCode: 500, headers, body: JSON.stringify({ error: 'No pudimos crear tu cuenta. No se guardó nada: podés intentar de nuevo.' }) }
+        if (!isDefinitiveAuthRejection(authError)) {
+          // Uncertain outcome (lost response, 5xx, exception): the account may
+          // exist. Verify by the generated id and this attempt's mark.
+          const check = await checkCreatedAccount(newUserId, attemptId)
+          if (check === 'unknown') {
+            console.error('Signup outcome unknown — support review', { attemptId, userId: newUserId })
+            return needsSupport()
+          }
+          if (check === 'absent') {
+            return reply(500, 'retry', 'No pudimos crear tu cuenta. No se guardó nada: podés intentar de nuevo.')
+          }
+          // 'ours': the account was created; resume the signup with it.
+          console.warn('Auth response lost but account confirmed by id; resuming', { attemptId })
+        } else {
+          return reply(500, 'retry', 'No pudimos crear tu cuenta. No se guardó nada: podés intentar de nuevo.')
+        }
       }
-      created.userId = authUser.user.id
+      created.userId = newUserId
 
       // 2. Create tenant
       const tenantInsert: TenantInsert = {
@@ -318,10 +373,10 @@ export const handler = async (event: NetlifyFunctionEvent) => {
         .select()
         .single()
       if (isSignupCapError(tenantError)) {
-        return await fail('tenant (hourly cap)', tenantError, { statusCode: 429, error: 'Estamos recibiendo muchos registros. Probá de nuevo en un rato.' })
+        return await fail('tenant (hourly cap)', tenantError, { statusCode: 429, reason: 'rate_limited', error: 'Estamos recibiendo muchos registros. Probá de nuevo en un rato.' })
       }
       if (isUniqueViolation(tenantError)) {
-        return await fail('tenant (slug taken)', tenantError, { statusCode: 409, error: 'Slug already taken' })
+        return await fail('tenant (slug taken)', tenantError, { statusCode: 409, reason: 'slug_taken', error: 'Ese enlace ya está en uso. Elegí otro.' })
       }
       if (tenantError || !newTenant) return await fail('tenant', tenantError)
 

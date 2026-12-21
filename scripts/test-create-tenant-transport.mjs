@@ -1,0 +1,250 @@
+// P-3 con el SDK REAL de Supabase (@supabase/supabase-js instalado por npm ci) y
+// transporte simulado: solo se reemplaza globalThis.fetch ANTES de importar el
+// handler. Sin el loader de memoria. Reproduce la prueba de aceptación de la
+// auditoría de OpenAI: la cuenta se guarda en Auth y la respuesta se pierde
+// (TypeError de red o HTTP 503), y el correo preexistente queda intacto.
+//   node scripts/test-create-tenant-transport.mjs
+import assert from 'node:assert/strict'
+import { randomUUID } from 'node:crypto'
+import { LEGAL_VERSION } from '../src/legal/legal.ts'
+
+const BASE = 'http://supabase.fake'
+process.env.SUPABASE_URL = BASE
+process.env.SUPABASE_SERVICE_ROLE_KEY = 'transport-test-only'
+delete process.env.OWNER_EMAIL_VERIFICATION
+
+// ── Backend falso: PostgREST y GoTrue admin, en memoria ──────────────────────
+const S = {}
+const reset = () => {
+  S.users = new Map([['existing-user', { id: 'existing-user', email: 'existing@example.invalid', app_metadata: { provider: 'email' }, user_metadata: { name: 'Dueño existente' } }]])
+  S.tables = { tenants: [{ id: 'existing', slug: 'existing-shop', name: 'Existente', created_at: '2026-05-01T00:00:00Z' }], profiles: [], services_catalog: [] }
+  S.calls = []
+  S.authCreate = 'ok' // ok | lost-after-save | 503-after-save | network-before | 503-before
+  S.authGet = 'ok' // ok | network | foreign (la cuenta no tiene la marca del intento)
+  S.authDelete = 'ok' // ok | network
+  S.loseAfterInsert = null // tabla: guarda y después pierde la respuesta
+}
+const json = (status, body, headers = {}) => new Response(body === undefined ? null : JSON.stringify(body), {
+  status, headers: { 'content-type': 'application/json', 'x-supabase-api-version': '2024-01-01', ...headers },
+})
+const lost = () => { throw new TypeError('fetch failed') }
+const snapshot = () => structuredClone({ users: [...S.users.values()], tables: S.tables })
+const filtersOf = url => [...url.searchParams].filter(([k]) => !['select', 'columns', 'on_conflict'].includes(k))
+  .map(([k, v]) => { const [op, ...rest] = v.split('.'); return { k, op, v: rest.join('.') } })
+const matches = (row, fs) => fs.every(({ k, op, v }) => op === 'eq' ? String(row[k]) === v : op === 'gte' ? String(row[k]) >= v : true)
+
+globalThis.fetch = async (input, init = {}) => {
+  const url = new URL(typeof input === 'string' ? input : input.url)
+  const method = (init.method || 'GET').toUpperCase()
+  const body = init.body ? JSON.parse(init.body) : undefined
+  const headers = new Headers(init.headers)
+  S.calls.push(`${method} ${url.pathname}`)
+  assert.equal(url.origin, BASE, 'nunca sale del transporte simulado')
+
+  // GoTrue admin
+  if (url.pathname === '/auth/v1/admin/users' && method === 'POST') {
+    if (S.authCreate === 'network-before') lost()
+    if (S.authCreate === '503-before') return json(503, { message: 'upstream unavailable' })
+    if ([...S.users.values()].some(u => u.email === body.email)) return json(422, { code: 'email_exists', message: 'A user with this email address has already been registered' })
+    const user = { id: body.id ?? randomUUID(), email: body.email, email_confirm: body.email_confirm, app_metadata: body.app_metadata ?? {}, user_metadata: body.user_metadata ?? {} }
+    S.users.set(user.id, user)
+    if (S.authCreate === 'lost-after-save') lost()
+    if (S.authCreate === '503-after-save') return json(503, { message: 'upstream timeout' })
+    return json(200, user)
+  }
+  const userPath = url.pathname.match(/^\/auth\/v1\/admin\/users\/([^/]+)$/)
+  if (userPath) {
+    const id = decodeURIComponent(userPath[1])
+    if (method === 'GET') {
+      if (S.authGet === 'network') lost()
+      if (S.authGet === 'foreign' && S.users.has(id)) return json(200, { ...S.users.get(id), app_metadata: { provider: 'email' } })
+      return S.users.has(id) ? json(200, S.users.get(id)) : json(404, { code: 'user_not_found', message: 'User not found' })
+    }
+    if (method === 'DELETE') {
+      if (S.authDelete === 'network') lost()
+      if (!S.users.has(id)) return json(404, { code: 'user_not_found', message: 'User not found' })
+      S.users.delete(id)
+      return json(200, {})
+    }
+  }
+
+  // PostgREST
+  const table = url.pathname.match(/^\/rest\/v1\/(\w+)$/)?.[1]
+  if (table && S.tables[table]) {
+    const rows = S.tables[table]
+    const fs = filtersOf(url)
+    const single = (headers.get('accept') || '').includes('vnd.pgrst.object')
+    if (method === 'HEAD' || method === 'GET') {
+      const found = rows.filter(r => matches(r, fs))
+      if (method === 'HEAD') return new Response(null, { status: 200, headers: { 'content-range': `*/${found.length}` } })
+      if (single) return found.length === 1 ? json(200, found[0]) : json(406, { code: 'PGRST116', details: `The result contains ${found.length} rows`, hint: null, message: 'JSON object requested, multiple (or no) rows returned' })
+      return json(200, found)
+    }
+    if (method === 'POST') {
+      const incoming = (Array.isArray(body) ? body : [body]).map(r => ({ id: randomUUID(), ...(table === 'tenants' ? { created_at: new Date().toISOString() } : {}), ...r }))
+      if (table === 'tenants' && incoming.some(r => rows.some(x => x.slug === r.slug))) return json(409, { code: '23505', message: 'duplicate key value violates unique constraint "tenants_slug_key"' })
+      rows.push(...incoming)
+      if (S.loseAfterInsert === table) lost()
+      if ((headers.get('prefer') || '').includes('return=representation')) return json(201, single ? incoming[0] : incoming)
+      return new Response(null, { status: 201 })
+    }
+    if (method === 'DELETE') {
+      S.tables[table] = rows.filter(r => !matches(r, fs))
+      return new Response(null, { status: 204 })
+    }
+  }
+  throw new Error(`transporte simulado: ruta no prevista ${method} ${url.pathname}${url.search}`)
+}
+
+// El handler importa @supabase/supabase-js de verdad (sin loader).
+const { handler } = await import('../netlify/functions/create-tenant.ts')
+
+const setup = {
+  version: 1, opening_time: '10:00', closing_time: '19:30', owner_mode: 'manager',
+  services: [{ name: 'Corte', base_price: 12000, duration_min: 30 }],
+  commission_rules: { resets_daily: true, rules: [
+    { from_service: 1, to_service: 3, barber_pct: 50, owner_pct: 50 },
+    { from_service: 4, to_service: 4, barber_pct: 100, owner_pct: 0 },
+    { from_service: 5, to_service: null, barber_pct: 50, owner_pct: 50 },
+  ] },
+}
+const request = { barberia_name: 'New synthetic shop', slug: 'new-shop', owner_name: 'Synthetic owner',
+  owner_email: 'new@example.invalid', owner_password: 'test-only-password', contact_phone: '0000000000',
+  setup, accept_terms: true, terms_version: LEGAL_VERSION }
+const call = async (body = request) => {
+  const r = await handler({ httpMethod: 'POST', body: JSON.stringify(body) })
+  return { status: r.statusCode, body: JSON.parse(r.body) }
+}
+const accountsOf = email => [...S.users.values()].filter(u => u.email === email)
+const shopsOf = slug => S.tables.tenants.filter(t => t.slug === slug)
+const complete = (email = request.owner_email, slug = request.slug) => {
+  const [u] = accountsOf(email)
+  const [t] = shopsOf(slug)
+  assert.ok(u && t, 'cuenta y barbería creadas')
+  assert.equal(accountsOf(email).length, 1)
+  assert.equal(shopsOf(slug).length, 1)
+  assert.equal(u.app_metadata.signup_tenant_id, t.id, 'la cuenta apunta a su barbería')
+  assert.ok(S.tables.profiles.some(p => p.user_id === u.id && p.tenant_id === t.id && p.role === 'owner'), 'perfil de dueño')
+  assert.equal(S.tables.services_catalog.filter(s => s.tenant_id === t.id).length, 1, 'catálogo')
+}
+const nothingNew = () => {
+  assert.equal(accountsOf(request.owner_email).length, 0, 'sin cuenta')
+  assert.equal(shopsOf(request.slug).length, 0, 'sin barbería')
+  assert.equal(S.tables.profiles.length, 0)
+  assert.equal(S.tables.services_catalog.length, 0)
+}
+const existingIntact = before => {
+  assert.deepEqual(S.users.get('existing-user'), before.users.find(u => u.id === 'existing-user'), 'la cuenta existente no cambia')
+  assert.deepEqual(S.tables.tenants.find(t => t.id === 'existing'), before.tables.tenants.find(t => t.id === 'existing'))
+}
+
+let n = 0
+const run = async (name, fn) => { reset(); const before = snapshot(); await fn(); existingIntact(before); n++; console.log('  ✓', name) }
+
+// ── Pruebas de aceptación de la auditoría ───────────────────────────────────
+for (const [mode, label] of [['lost-after-save', 'TypeError de red'], ['503-after-save', 'HTTP 503']]) {
+  await run(`Auth guarda la cuenta y la respuesta se pierde (${label}): se verifica por id y marca y el alta se completa`, async () => {
+    S.authCreate = mode
+    const r = await call()
+    assert.equal(r.status, 200, JSON.stringify(r.body))
+    assert.ok(S.calls.some(c => c.startsWith('GET /auth/v1/admin/users/')), 'verifica la cuenta por su id')
+    complete()
+    // Reintento: el mismo pedido choca con su enlace; con otro enlace, con su correo.
+    // En ambos casos 409 con su motivo, nada se borra y el alta sigue completa.
+    S.authCreate = 'ok'
+    const same = await call()
+    assert.equal(same.status, 409)
+    assert.equal(same.body.reason, 'slug_taken')
+    const otherSlug = await call({ ...request, slug: 'other-shop' })
+    assert.equal(otherSlug.status, 409)
+    assert.equal(otherSlug.body.reason, 'email_taken')
+    assert.ok(!S.calls.some(c => c.startsWith('DELETE')), 'nada se borra')
+    complete()
+  })
+  await run(`Auth guarda la cuenta, se pierde la respuesta (${label}) y tampoco se puede verificar: referencia, sin borrar ni prometer que no quedó nada`, async () => {
+    S.authCreate = mode
+    S.authGet = 'network'
+    const r = await call()
+    assert.equal(r.status, 500)
+    assert.equal(r.body.reason, 'support')
+    assert.match(r.body.reference, /^[0-9a-f-]{36}$/)
+    assert.doesNotMatch(r.body.error, /No se guardó nada/)
+    const [u] = accountsOf(request.owner_email)
+    assert.equal(u.app_metadata.signup_attempt_id, r.body.reference, 'la referencia identifica la cuenta pendiente')
+    assert.ok(!S.calls.some(c => c.startsWith('DELETE')), 'sin resultado confirmado no se borra nada')
+    // Reintento: correo ya registrado → guía, la cuenta pendiente queda intacta para soporte.
+    S.authCreate = 'ok'; S.authGet = 'ok'
+    const again = await call()
+    assert.equal(again.status, 409)
+    assert.equal(again.body.reason, 'email_taken')
+    assert.equal(accountsOf(request.owner_email).length, 1)
+  })
+}
+await run('La cuenta encontrada por id no tiene la marca de este intento: no se reanuda, no se borra, referencia a soporte', async () => {
+  S.authCreate = 'lost-after-save'
+  S.authGet = 'foreign'
+  const r = await call()
+  assert.equal(r.status, 500)
+  assert.equal(r.body.reason, 'support')
+  assert.match(r.body.reference, /^[0-9a-f-]{36}$/)
+  assert.ok(!S.calls.some(c => c.startsWith('DELETE') || c === 'POST /rest/v1/tenants'), 'ni limpieza ni reanudación')
+  assert.equal(accountsOf(request.owner_email).length, 1)
+})
+for (const [mode, label] of [['network-before', 'TypeError antes de llegar'], ['503-before', 'HTTP 503 sin guardar']]) {
+  await run(`Auth no guardó (${label}): se confirma por id que no existe, nada guardado y el reintento funciona`, async () => {
+    S.authCreate = mode
+    const r = await call()
+    assert.equal(r.status, 500)
+    assert.equal(r.body.reason, 'retry')
+    assert.match(r.body.error, /No se guardó nada/)
+    nothingNew()
+    S.authCreate = 'ok'
+    assert.equal((await call()).status, 200)
+    complete()
+  })
+}
+await run('Correo preexistente: 409 con motivo de correo, la cuenta existente queda intacta y no se crea nada', async () => {
+  const r = await call({ ...request, owner_email: 'existing@example.invalid' })
+  assert.equal(r.status, 409)
+  assert.equal(r.body.reason, 'email_taken')
+  assert.ok(!S.calls.some(c => c.startsWith('DELETE')), 'nada se borra')
+  assert.ok(!S.calls.some(c => c === 'POST /rest/v1/tenants'), 'no se crea barbería')
+  nothingNew()
+})
+await run('Enlace ocupado: 409 con motivo de enlace, antes de crear la cuenta', async () => {
+  const r = await call({ ...request, slug: 'existing-shop' })
+  assert.equal(r.status, 409)
+  assert.equal(r.body.reason, 'slug_taken')
+  nothingNew()
+})
+
+// ── Regresión con el SDK real: escrituras de base con respuesta perdida ─────
+for (const table of ['tenants', 'profiles', 'services_catalog']) {
+  await run(`Respuesta perdida después de guardar en ${table}: limpieza por id y reintento exitoso`, async () => {
+    S.loseAfterInsert = table
+    const r = await call()
+    assert.equal(r.status, 500)
+    assert.equal(r.body.reason, 'retry')
+    nothingNew()
+    S.loseAfterInsert = null
+    assert.equal((await call()).status, 200)
+    complete()
+  })
+}
+await run('Limpieza incompleta (Auth no responde al borrar): referencia visible y la cuenta queda marcada', async () => {
+  S.loseAfterInsert = 'profiles'
+  S.authDelete = 'network'
+  const r = await call()
+  assert.equal(r.status, 500)
+  assert.equal(r.body.reason, 'support')
+  assert.match(r.body.reference, /^[0-9a-f-]{36}$/)
+  assert.equal(accountsOf(request.owner_email)[0].app_metadata.signup_attempt_id, r.body.reference)
+  assert.equal(shopsOf(request.slug).length, 0, 'la barbería sí se deshizo')
+})
+await run('Alta normal con el SDK real', async () => {
+  const r = await call()
+  assert.equal(r.status, 200)
+  complete()
+})
+
+console.log(`create-tenant (SDK real, transporte simulado): ${n} escenarios OK`)

@@ -239,7 +239,7 @@ await run('A retry after a failed signup succeeds with the same slug and email',
 // P-3 (2ª auditoría): la escritura se guarda pero la respuesta se pierde (excepción
 // DESPUÉS de escribir). El servidor asigna los ids antes de escribir, así que la
 // limpieza los conoce aunque la respuesta nunca llegue.
-for (const step of ['auth', 'tenants', 'profiles', 'services_catalog']) {
+for (const step of ['tenants', 'profiles', 'services_catalog']) {
   await run('Respuesta perdida después de guardar en '+step+': no queda nada y el reintento funciona', async () => {
     db.loseResponseOn = step
     const res = await call(request)
@@ -250,6 +250,17 @@ for (const step of ['auth', 'tenants', 'profiles', 'services_catalog']) {
     await success(setup)
   })
 }
+await run('Respuesta perdida después de crear la cuenta: se confirma por id y marca y el alta se completa', async () => {
+  db.loseResponseOn = 'auth'
+  const res = await call(request)
+  assert.equal(res.statusCode, 200, res.body)
+  const accounts = Object.values(db.authUsers).filter(u => u.email === request.owner_email)
+  assert.equal(accounts.length, 1, 'una sola cuenta')
+  const tenant = db.tables.tenants.find(t => t.slug === request.slug)
+  assert.ok(tenant, 'barbería creada')
+  assert.equal(accounts[0].app_metadata.signup_tenant_id, tenant.id)
+  assert.ok(db.tables.profiles.some(p => p.user_id === accounts[0].id && p.tenant_id === tenant.id && p.role === 'owner'))
+})
 await run('Excepción ANTES de crear la cuenta: la limpieza tolera que no exista y el reintento funciona', async () => {
   db.loseResponseOn = 'auth-before'
   const res = await call(request)
@@ -267,18 +278,20 @@ await run('Cada intento queda identificado por el servidor (ids previos a la esc
 })
 await run('Resultado incierto: soporte con código, sin borrar por correo ni por enlace', async () => {
   db.loseResponseOn = 'auth'
-  db.failAuthDelete = true
+  db.failAuthGet = true
   const res = await call(request)
   assert.equal(res.statusCode, 500)
   const body = JSON.parse(res.body)
   assert.match(body.error, /soporte/)
+  assert.equal(body.reason, 'support')
+  assert.doesNotMatch(body.error, /No se guardó nada/)
   assert.match(body.reference, /^[0-9a-f-]{36}$/, 'código del intento para soporte')
   const left = Object.values(db.authUsers).filter(u => u.email === request.owner_email)
   assert.equal(left.length, 1)
   assert.equal(left[0].app_metadata.signup_attempt_id, body.reference, 'el código identifica exactamente la cuenta incompleta')
   // Reintento con el mismo correo: guía clara (409), y no se borra nada por coincidencia.
   db.loseResponseOn = null
-  db.failAuthDelete = false
+  db.failAuthGet = false
   const retry = await call(request)
   assert.equal(retry.statusCode, 409)
   assert.match(JSON.parse(retry.body).error, /correo.*soporte|soporte.*correo/s)

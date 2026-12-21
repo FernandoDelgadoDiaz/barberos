@@ -2,7 +2,7 @@
 // Supports only the query-builder surface the tests exercise.
 import { randomUUID } from 'node:crypto'
 
-export const db = { tables: {}, users: {}, failInsertOn: null, throwInsertOn: null, failDeleteOn: null, throwDeleteOn: null, failAuthDelete: false, loseResponseOn: null, tenantInsertCap: null, authUsers: {}, passwordUpdates: [], rpcCalls: [], rpcResult: null }
+export const db = { tables: {}, users: {}, failInsertOn: null, throwInsertOn: null, failDeleteOn: null, throwDeleteOn: null, failAuthDelete: false, failAuthGet: false, loseResponseOn: null, tenantInsertCap: null, authUsers: {}, passwordUpdates: [], rpcCalls: [], rpcResult: null }
 
 export function resetDb(seed) {
   db.tables = structuredClone(seed.tables)
@@ -12,6 +12,7 @@ export function resetDb(seed) {
   db.failDeleteOn = null // delete returns { error } (cleanup failure)
   db.throwDeleteOn = null
   db.failAuthDelete = false
+  db.failAuthGet = false // getUserById fails (outcome cannot be verified)
   db.loseResponseOn = null // 'auth' or a table: the write happens, then the call throws (lost response)
   db.tenantInsertCap = null // emulates the atomic hourly cap trigger on tenants
   db.authUsers = structuredClone(seed.authUsers || {})
@@ -64,6 +65,9 @@ class Query {
   then(resolve, reject) { try { resolve(this.run()) } catch (e) { reject(e) } }
 }
 
+// Same contract as @supabase/supabase-js: API errors carry name 'AuthApiError'.
+export const isAuthApiError = e => Boolean(e) && typeof e === 'object' && e.name === 'AuthApiError'
+
 export function createClient() {
   return {
     from: table => new Query(table),
@@ -83,6 +87,11 @@ export function createClient() {
           db.authUsers[id] = { id, email: attrs.email, email_confirm: attrs.email_confirm, user_metadata: structuredClone(attrs.user_metadata), app_metadata: structuredClone(attrs.app_metadata ?? {}) }
           if (db.loseResponseOn === 'auth') throw new Error('response lost after auth createUser')
           return { data: { user: db.authUsers[id] }, error: null }
+        },
+        getUserById: async id => {
+          if (db.failAuthGet) return { data: { user: null }, error: { name: 'AuthRetryableFetchError', message: 'fetch failed', status: 0 } }
+          if (!db.authUsers[id]) return { data: { user: null }, error: { name: 'AuthApiError', message: 'User not found', status: 404, code: 'user_not_found' } }
+          return { data: { user: structuredClone(db.authUsers[id]) }, error: null }
         },
         deleteUser: async id => {
           if (db.failAuthDelete) return { data: null, error: { message: 'forced auth delete failure' } }
