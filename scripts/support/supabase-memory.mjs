@@ -69,7 +69,7 @@ export function createClient() {
             return { data: { user: null }, error: { message: 'email exists' } }
           }
           const id = randomUUID()
-          db.authUsers[id] = { id, email: attrs.email, user_metadata: structuredClone(attrs.user_metadata) }
+          db.authUsers[id] = { id, email: attrs.email, email_confirm: attrs.email_confirm, user_metadata: structuredClone(attrs.user_metadata), app_metadata: structuredClone(attrs.app_metadata ?? {}) }
           return { data: { user: db.authUsers[id] }, error: null }
         },
         deleteUser: async id => {

@@ -63,6 +63,10 @@ const MIN_PASSWORD_LENGTH = 8
 const MAX_PASSWORD_LENGTH = 72 // bcrypt limit in Supabase Auth
 const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/
 const MAX_SIGNUPS_PER_HOUR = 10
+// P-6: con OWNER_EMAIL_VERIFICATION=required el dueño nuevo tiene que confirmar
+// su correo antes de ingresar (requiere SMTP propio configurado en Supabase).
+// Sin la variable, el alta queda como hasta hoy (correo confirmado al crear).
+const requireEmailVerification = () => process.env.OWNER_EMAIL_VERIFICATION === 'required'
 
 interface CreatedIds { userId?: string; tenantId?: string }
 
@@ -229,7 +233,7 @@ export const handler = async (event: NetlifyFunctionEvent) => {
       const { data: authUser, error: authError } = await supabase.auth.admin.createUser({
         email: body.owner_email,
         password: body.owner_password,
-        email_confirm: true,
+        email_confirm: !requireEmailVerification(),
         user_metadata: {
           name: body.owner_name,
           role: 'owner'
@@ -296,6 +300,7 @@ export const handler = async (event: NetlifyFunctionEvent) => {
           tenant_id: newTenant.id,
           slug: body.slug,
           owner_email: body.owner_email,
+          email_verification: requireEmailVerification() ? 'pending' : 'not_required',
           success: true
         }),
       }

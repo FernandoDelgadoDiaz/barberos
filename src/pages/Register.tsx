@@ -3,6 +3,7 @@ import type { FormEvent } from 'react'
 import { useNavigate } from 'react-router-dom'
 import { validateRegistrationSetup } from '../utils/registrationSetup.ts'
 import type { OwnerMode, RegistrationSetup } from '../utils/registrationSetup.ts'
+import { resendConfirmation } from '../utils/emailVerification'
 import './register-setup.css'
 
 type DraftService = { name: string; price: string; duration: string }
@@ -99,6 +100,9 @@ export function Register() {
   const [error, setError] = useState<string | null>(null)
   const [busy, setBusy] = useState(false)
   const [success, setSuccess] = useState(false)
+  const [verifyPending, setVerifyPending] = useState(false)
+  const [verifyMessage, setVerifyMessage] = useState('')
+  const confirmPath = '/login?tenant=' + encodeURIComponent(draft.slug) + '&setup=1'
 
   useEffect(() => {
     try {
@@ -176,13 +180,17 @@ export function Register() {
           setup: result.value, website: honeypot
         })
       })
-      const data = await response.json() as { error?: string; success?: boolean }
+      const data = await response.json() as { error?: string; success?: boolean; email_verification?: string }
       if (!response.ok || data.success !== true) {
         if (response.status === 409) { patch({ step: 0 }); throw new Error('Ese enlace ya está en uso. Elegí otro.') }
         throw new Error(data.error || 'No pudimos crear tu barbería. Probá de nuevo.')
       }
       setOwnerPassword('')
       setConfirmPassword('')
+      if (data.email_verification === 'pending') {
+        setVerifyPending(true)
+        setVerifyMessage((await resendConfirmation(ownerEmail, confirmPath)).message)
+      }
       setSuccess(true)
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Ocurrió un error. Probá nuevamente.')
@@ -197,6 +205,13 @@ export function Register() {
         <div className="reg-brand"><img className="reg-logo" src="/barberos-brand.jpg" alt="" /> Barberos</div>
         <div className="reg-done" aria-hidden="true">✓</div>
         <h1>¡Tu barbería está lista!</h1>
+        {verifyPending && (
+          <div className="reg-info" data-testid="email-verification-pending" role="status">
+            <strong>Confirmá tu correo para ingresar</strong>
+            <p>{verifyMessage}</p>
+            <button type="button" className="reg-text-button" onClick={async () => setVerifyMessage((await resendConfirmation(ownerEmail, confirmPath)).message)}>Reenviar correo</button>
+          </div>
+        )}
         <p className="reg-intro">Tus horarios, precios y comisiones ya están configurados.</p>
         <div className="reg-info">
           <strong>Ingresá con {ownerEmail}</strong>

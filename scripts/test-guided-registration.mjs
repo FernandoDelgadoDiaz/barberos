@@ -235,4 +235,25 @@ await run('A retry after a failed signup succeeds with the same slug and email',
   db.throwInsertOn=null
   await success(setup)
 })
+// P-6: verificación del correo del dueño nuevo, apagada por defecto.
+await run('Sin OWNER_EMAIL_VERIFICATION el alta queda como hoy: correo confirmado', async () => {
+  delete process.env.OWNER_EMAIL_VERIFICATION
+  const response = await call(request)
+  assert.equal(response.statusCode, 200, response.body)
+  assert.equal(JSON.parse(response.body).email_verification, 'not_required')
+  const user = Object.values(db.authUsers).find(u => u.email === request.owner_email)
+  assert.equal(user.email_confirm, true)
+})
+await run('Con OWNER_EMAIL_VERIFICATION=required el dueño nuevo queda pendiente de confirmar', async () => {
+  process.env.OWNER_EMAIL_VERIFICATION = 'required'
+  try {
+    const response = await call(request)
+    assert.equal(response.statusCode, 200, response.body)
+    assert.equal(JSON.parse(response.body).email_verification, 'pending')
+    const user = Object.values(db.authUsers).find(u => u.email === request.owner_email)
+    assert.equal(user.email_confirm, false)
+  } finally {
+    delete process.env.OWNER_EMAIL_VERIFICATION
+  }
+})
 console.log('Guided registration: '+count+' scenarios passed')

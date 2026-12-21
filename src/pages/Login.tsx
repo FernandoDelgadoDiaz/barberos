@@ -5,12 +5,14 @@ import { AppSplash } from '../components/AppSplash'
 import { useTenantStore } from '../stores/tenantStore'
 import { supabase } from '../config/supabase'
 import { ownerSetupPath } from '../utils/ownerSetup'
+import { isEmailNotConfirmed, resendConfirmation } from '../utils/emailVerification'
 
 export function Login() {
   const [email, setEmail] = useState('')
   const [password, setPassword] = useState('')
   const [isLoading, setIsLoading] = useState(false)
   const [error, setError] = useState<string | null>(null)
+  const [unconfirmed, setUnconfirmed] = useState(false)
   const [tenantName, setTenantName] = useState<string | null>(null)
   const { signIn } = useAuth()
   const { profile, tenant, authStatus, authError } = useTenantStore()
@@ -44,10 +46,16 @@ export function Login() {
     e.preventDefault()
     setIsLoading(true)
     setError(null)
+    setUnconfirmed(false)
 
     try {
       await signIn(email, password)
     } catch (err) {
+      if (isEmailNotConfirmed(err)) {
+        setUnconfirmed(true)
+        setError('Todavía no confirmaste tu correo. Abrí el enlace que te enviamos o pedí uno nuevo.')
+        return
+      }
       setError(err instanceof Error ? err.message : 'Error al iniciar sesión')
     } finally {
       setIsLoading(false)
@@ -134,6 +142,20 @@ export function Login() {
               {error && (
                 <div style={{ padding: '16px', background: '#fff5f5', border: '0.5px solid #ffcccc', borderRadius: '12px' }}>
                   <p style={{ color: '#cc3333', fontSize: '14px', fontWeight: 500 }}>{error}</p>
+                  {unconfirmed && (
+                    <button
+                      type="button"
+                      data-testid="resend-confirmation"
+                      onClick={async () => {
+                        const slug = searchParams.get('tenant')
+                        const path = slug ? `/login?tenant=${encodeURIComponent(slug)}&setup=1` : '/login'
+                        setError((await resendConfirmation(email, path)).message)
+                      }}
+                      style={{ marginTop: '8px', padding: 0, border: 0, background: 'transparent', color: '#1d4ed8', fontSize: '14px', fontWeight: 600, cursor: 'pointer' }}
+                    >
+                      Reenviar correo de confirmación
+                    </button>
+                  )}
                 </div>
               )}
 
