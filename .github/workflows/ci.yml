@@ -50,6 +50,9 @@ jobs:
       - run: node scripts/test-restrict-direct-writes-sql.mjs
         env:
           PGTEST_URL: postgres://postgres:postgres@localhost:5432/postgres
+      - run: node scripts/test-trial-default-sql.mjs
+        env:
+          PGTEST_URL: postgres://postgres:postgres@localhost:5432/postgres
       - run: npm run build
       # Mobile E2E of the checkout wizard (system Chrome, Supabase intercepted).
       - run: npx vite build --outDir dist-e2e
