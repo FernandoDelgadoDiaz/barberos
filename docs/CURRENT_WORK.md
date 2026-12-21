@@ -1,6 +1,13 @@
 # Barberos — Endurecimiento precomercial
 
-## Estado (21/12/2026, segunda pasada)
+## Estado (21/12/2026, tercera pasada: solo P-3)
+Tercera pasada sobre la auditoría independiente del 21/12 a `caa46ed`: se corrigió únicamente P-3 y sus dos errores de pantalla. Los demás puntos aprobados no se tocaron. Sin fusionar ni publicar; ninguna migración aplicada en producción.
+
+- **P-3 — Respuesta de Auth perdida.** Con el SDK real, un error de red o un 502/503/504 al crear la cuenta no es una excepción sino un error "reintentable", y la cuenta puede existir. Ahora el servidor solo da por rechazado un error 4xx de Auth; ante un resultado incierto consulta la cuenta por el id que generó y exige la marca del intento: si es la suya, completa el alta; si no existe, informa que no se guardó nada; si no puede confirmarlo, muestra un código para soporte sin borrar nada. Nunca se busca ni se borra por correo o enlace.
+- **Pantalla de alta.** Correo ya registrado: queda en el paso de la cuenta con los datos y ofrece ir al ingreso o a soporte. Enlace ocupado: vuelve al paso del enlace. Resultado incierto: muestra el código y un enlace a soporte que lo incluye.
+- **Pruebas.** `scripts/test-create-tenant-transport.mjs` usa `@supabase/supabase-js` real con `fetch` simulado (sin loader), en CI. E2E de alta con los tres casos.
+
+## Estado anterior (21/12/2026, segunda pasada)
 Rama `fix/precommercial-hardening`, creada desde master `a81f602`. Segunda pasada sobre la auditoría independiente del 21/12 (P-3, R-4, R-7, P-5, R-6, P-6 y marca). Sin fusionar ni publicar. Ninguna migración aplicada en producción. No se crearon datos de prueba en producción ni se modificaron variables de entorno.
 
 La fuente de verdad de la auditoría (hallazgos R-n / P-n, evidencia y registro de auditores) es el documento privado compartido. Este archivo es el resumen público.
