@@ -9,10 +9,15 @@
 // Con LEGAL_READY en true, aceptar es obligatorio y create-tenant guarda en la
 // cuenta la versión y la fecha de aceptación (app_metadata, fijado por el servidor).
 //
-// Para publicar: completar LEGAL_ENTITY, confirmar LEGAL_COMMERCIAL, pasar
-// LEGAL_APPROVED a true y actualizar LEGAL_VERSION y LEGAL_CONTENT_SHA256 con lo
-// que indique `node scripts/test-legal.mjs`. Cualquier cambio de texto sin
-// cambiar la versión hace fallar el CI.
+// Versiones: LEGAL_VERSION = "<fecha>+<12 primeros caracteres del SHA-256 del
+// texto completo>". La versión identifica el contenido: no se puede cambiar el
+// texto sin cambiar la versión, ni reutilizar una versión con otro texto. Cada
+// versión guarda su texto en src/legal/history/<versión>.json, que no se borra
+// ni se edita (lo controla scripts/test-legal.mjs, también contra master).
+//
+// Para publicar: completar LEGAL_ENTITY, confirmar LEGAL_COMMERCIAL, correr
+// `node scripts/test-legal.mjs --new-version`, poner en LEGAL_VERSION la versión
+// que indica y pasar LEGAL_APPROVED a true.
 
 export interface LegalEntity {
   /** Razón social o nombre y apellido del responsable del servicio. */
@@ -52,10 +57,8 @@ export const LEGAL_COMMERCIAL = {
 /** Fernando confirma que revisó el texto completo (y, si corresponde, su abogado). */
 export const LEGAL_APPROVED = false
 
-/** Fecha de la versión del texto. Cambia con cada cambio de contenido. */
-export const LEGAL_VERSION = '2026-12-22'
-/** Huella del texto completo de esta versión (la calcula scripts/test-legal.mjs). */
-export const LEGAL_CONTENT_SHA256 = 'abfd6bde5eba12dcf26b098617cee8d353848c760e5566458048e1b5c573a1e6'
+/** Versión vigente: fecha + huella del texto (ver arriba). La registra cada aceptación. */
+export const LEGAL_VERSION = '2026-12-21+abfd6bde5eba'
 
 const FIELD_LABELS: Record<keyof LegalEntity, string> = {
   legalName: 'razón social o nombre del responsable',

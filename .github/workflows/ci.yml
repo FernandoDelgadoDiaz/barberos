@@ -23,6 +23,8 @@ jobs:
           --health-cmd pg_isready --health-interval 5s --health-timeout 5s --health-retries 10
     steps:
       - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0 # test-legal compara el historial legal con origin/master
       - uses: actions/setup-node@v4
         with:
           node-version: 24

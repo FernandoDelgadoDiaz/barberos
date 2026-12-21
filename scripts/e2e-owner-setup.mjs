@@ -154,7 +154,7 @@ try {
     assert.equal(state.registration.website,'','A person never fills the anti-bot field')
     if (LEGAL_READY) {
       assert.equal(state.registration.accept_terms,true)
-      assert.match(state.registration.terms_version,/^\d{4}-\d{2}-\d{2}$/)
+      assert.match(state.registration.terms_version,/^\d{4}-\d{2}-\d{2}\+[0-9a-f]{12}$/)
     } else {
       assert.equal('accept_terms' in state.registration,false,'P-7: no se envía aceptación de textos sin publicar')
     }
