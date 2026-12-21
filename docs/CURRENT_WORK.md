@@ -1,6 +1,15 @@
 # Barberos — Endurecimiento precomercial
 
-## Estado (21/12/2026, cuarta pasada: P-3, verificación tardía)
+## Estado (22/12/2026, cierre previo a publicación)
+Sobre la auditoría de OpenAI al PR #31 (`36747ad`). Sin fusionar ni publicar; ninguna migración aplicada.
+
+- **Ensayo de migraciones.** Un archivo con `BEGIN`/`COMMIT` propios, ensayado dentro de `BEGIN ... ROLLBACK`, queda aplicado igual (reproducido en PostgreSQL 17). La migración pendiente de anulación en centavos ya no los trae; el CI rechaza cualquier migración pendiente que los tenga. `scripts/release/` tiene la foto de solo lectura y la reversión de cada migración, y `test-release-rehearsal-sql` comprueba que el ensayo no deja rastro, que la aplicación es atómica y que la reversión deja la foto idéntica. El CI pasa a PostgreSQL 17, la versión de producción.
+- **Orden de publicación.** `scripts/release/README.md`: el tope de altas se activa solo con el servidor nuevo verificado y se quita antes de volver al código anterior, porque el servidor anterior puede dejar una cuenta sin referencia de soporte (reproducido con el SDK real). Incluye respaldo, línea base, ventana, reversión de cada componente y qué pasa con las operaciones reales del intervalo.
+- **P-7.** Textos reescritos según el funcionamiento real, sin corchetes. Mientras falten los datos del prestador o la aprobación de Fernando, las páginas no se publican y el alta no pide aceptar nada, como hoy en producción. Con los datos completos y aprobados, la aceptación es obligatoria y se registra la versión. Cada cambio de texto exige una versión nueva (`test-legal`).
+- **P-6.** Sigue apagada. Procedimiento de SMTP, plantillas, redirecciones y prueba en `docs/EMAIL_VERIFICATION_SETUP.md`.
+- **P-10.** El único hueco de numeración de La Barbería (5/12, atenciones 1, 2, 4 y 5) viene de una atención repetida que se borró a mano, a pedido del dueño, antes de que existiera "Anular". No se modifica el historial.
+
+## Estado anterior (21/12/2026, cuarta pasada: P-3, verificación tardía)
 Sobre la auditoría final de `9840fec`: corregido solo el caso pendiente de P-3. Sin fusionar ni publicar; ninguna migración aplicada.
 
 - Después de un alta incierta, el servidor consulta la cuenta por id y marca del intento hasta dos veces, con una espera entre ambas. Si la confirma, completa el alta una sola vez. Si no puede confirmarla, entrega un código de soporte y no afirma que no se guardó nada: una consulta negativa no prueba que la cuenta no exista.
@@ -30,7 +39,7 @@ Próxima acción: **Auditoría independiente de OpenAI antes de autorizar public
 - **P-6 — Verificación de correo del dueño nuevo.** Implementada y desactivada por defecto. Se activa con `OWNER_EMAIL_VERIFICATION=required` en Netlify, después de configurar SMTP propio en Supabase. Incluye reenvío desde el alta y desde el login. Las cuentas existentes ya están confirmadas. Segunda pasada: el éxito del alta se muestra sin esperar el envío del correo.
 - **Comercial / R-6.** Migración (sin aplicar) que lleva la prueba gratuita a 15 días solo para barberías nuevas. Pendiente de aprobación. Segunda pasada: la pantalla corta la prueba en el instante guardado y no al inicio del día del vencimiento; la regla de suscripciones pagas no cambia.
 - **Marca.** Todo lo que ve el usuario dice Barberos (portada, ingreso, panel, título, manifiesto y textos legales). El dominio no cambia.
-- **P-7 — Términos y privacidad.** Páginas `/terminos` y `/privacidad` en **borrador sin revisión jurídica**, con los datos del responsable sin completar. Aceptación obligatoria en el alta; el servidor guarda versión y fecha en la cuenta del dueño.
+- **P-7 — Términos y privacidad.** Ver el estado del 22/12: no se publican ni se exigen hasta tener los datos del prestador y la aprobación.
 - **P-2.** Se trata por un canal privado (ver documento compartido).
 
 ## Migraciones nuevas (ninguna aplicada)
