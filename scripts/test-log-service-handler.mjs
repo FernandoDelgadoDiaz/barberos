@@ -186,4 +186,20 @@ await scenario('Fallo del servidor al guardar productos → 500 y rollback compl
   assert.equal(last(appts()).attention_number, 1)
 })
 
+// P-4: the tier count follows the open shift, whatever resets_daily says. This
+// pins the current production behaviour (the Settings switch never changed it).
+for (const resets of [true, false]) {
+  await scenario(`Tramo por turno (resets_daily=${resets}): la 4ª atención del día en un turno nuevo es la 1ª del turno`, async () => {
+    db.tables.tenants[0].commission_rules = { ...RULES, resets_daily: resets }
+    const SHIFT2 = 'c0000000-0000-4000-8000-000000000009'
+    db.tables.shifts.push({ id: SHIFT2, tenant_id: TENANT, barber_id: BARBER, status: 'open' })
+    for (let i = 0; i < 3; i++) assert.equal((await post(payload({ services: [P.corte] }))).status, 200)
+    db.tables.shifts.find(s => s.id === SHIFT).status = 'closed'
+    const r = await post(payload({ services: [P.corte], shift: SHIFT2 }))
+    assert.equal(r.status, 200, JSON.stringify(r.body))
+    const a = last(appts())
+    assert.deepEqual([a.attention_number, a.total_barber_earning, a.total_owner_earning], [1, 10000, 10000], 'tier 1 (50/50), not the 4th (100%)')
+  })
+}
+
 console.log('log-service handler: all checkout scenarios passed')

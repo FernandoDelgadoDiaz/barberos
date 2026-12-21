@@ -320,13 +320,6 @@ export function Settings() {
     })
   }
 
-  const handleToggleResetDaily = () => {
-    setCommissionRules({
-      ...commissionRules,
-      resets_daily: !commissionRules.resets_daily,
-    })
-  }
-
   const handleSaveTenant = async () => {
     if (!tenant) return
 
@@ -684,39 +677,11 @@ export function Settings() {
           )}
         </div>
 
-        <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
-          <div>
-            <div style={{ fontFamily: 'Space Grotesk, sans-serif', fontWeight: 400, fontSize: '12px', color: '#aaa' }}>
-              {commissionRules.resets_daily ? 'El tramo de comisión vuelve a empezar cada día.' : 'El tramo de comisión se acumula históricamente.'}
-            </div>
-          </div>
-          <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
-            <div style={{ fontFamily: 'Space Grotesk, sans-serif', fontWeight: 400, fontSize: '12px', color: commissionRules.resets_daily ? 'var(--primary, #3D3A8C)' : '#aaa' }}>
-              {commissionRules.resets_daily ? 'Reinicio diario' : 'Acumulativo'}
-            </div>
-            <button type="button" className="premium-settings-switch" role="switch" aria-label="Reinicio diario de comisiones" aria-checked={commissionRules.resets_daily}
-              onClick={handleToggleResetDaily}
-              style={{
-                width: '36px',
-                height: '20px',
-                borderRadius: '10px',
-                background: commissionRules.resets_daily ? 'var(--primary, #3D3A8C)' : '#e0e0e0',
-                position: 'relative',
-                cursor: 'pointer',
-              }}
-            >
-              <div style={{
-                width: '16px',
-                height: '16px',
-                borderRadius: '50%',
-                background: '#fff',
-                position: 'absolute',
-                top: '2px',
-                left: commissionRules.resets_daily ? '18px' : '2px',
-                transition: 'left 0.2s',
-              }} />
-            </button>
-          </div>
+        {/* La caja numera los tramos por turno (log-service cuenta las atenciones del
+            turno abierto). La antigua opción "diario / acumulativo" nunca cambió ese
+            cálculo, así que se reemplaza por la descripción de lo que realmente pasa. */}
+        <div data-testid="commission-tier-scope" style={{ fontFamily: 'Space Grotesk, sans-serif', fontWeight: 400, fontSize: '12px', color: '#777', lineHeight: 1.5 }}>
+          Los tramos se cuentan por turno: cada vez que un barbero abre un turno, su conteo de atenciones vuelve a empezar desde la primera.
         </div>
       </div>
 
