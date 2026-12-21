@@ -2,12 +2,16 @@
 // Supports only the query-builder surface the tests exercise.
 import { randomUUID } from 'node:crypto'
 
-export const db = { tables: {}, users: {}, failInsertOn: null, authUsers: {}, passwordUpdates: [], rpcCalls: [], rpcResult: null }
+export const db = { tables: {}, users: {}, failInsertOn: null, throwInsertOn: null, failDeleteOn: null, throwDeleteOn: null, failAuthDelete: false, authUsers: {}, passwordUpdates: [], rpcCalls: [], rpcResult: null }
 
 export function resetDb(seed) {
   db.tables = structuredClone(seed.tables)
   db.users = { ...seed.users }
   db.failInsertOn = null
+  db.throwInsertOn = null // insert throws (network/driver exception) instead of returning { error }
+  db.failDeleteOn = null // delete returns { error } (cleanup failure)
+  db.throwDeleteOn = null
+  db.failAuthDelete = false
   db.authUsers = structuredClone(seed.authUsers || {})
   db.passwordUpdates = []
   db.rpcCalls = []
@@ -30,12 +34,15 @@ class Query {
   run() {
     if (this.mode === 'insert') {
       if (db.failInsertOn === this.table) return { data: null, error: { message: `forced failure on ${this.table}` } }
+      if (db.throwInsertOn === this.table) throw new Error(`forced exception on ${this.table}`)
       const inserted = this.rows.map(r => ({ id: randomUUID(), ...structuredClone(r) }))
       this.rowsOf().push(...inserted)
       return { data: this.single_ ? inserted[0] : inserted, error: null }
     }
     const matched = this.rowsOf().filter(r => this.filters.every(f => f(r)))
     if (this.mode === 'delete') {
+      if (db.failDeleteOn === this.table) return { data: null, error: { message: `forced delete failure on ${this.table}` } }
+      if (db.throwDeleteOn === this.table) throw new Error(`forced delete exception on ${this.table}`)
       db.tables[this.table] = this.rowsOf().filter(r => !matched.includes(r))
       return { data: null, error: null }
     }
@@ -66,6 +73,7 @@ export function createClient() {
           return { data: { user: db.authUsers[id] }, error: null }
         },
         deleteUser: async id => {
+          if (db.failAuthDelete) return { data: null, error: { message: 'forced auth delete failure' } }
           delete db.authUsers[id]
           return { data: {}, error: null }
         },

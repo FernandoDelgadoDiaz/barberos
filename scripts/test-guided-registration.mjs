@@ -152,4 +152,48 @@ await run('Ignore non-allowlisted fields; no cross-tenant injection', async () =
   assert.equal(tenant.is_active,true)
   assert.deepEqual(tenant.commission_rules,setup.commission_rules)
 })
+// P-3: exceptions (not just returned errors) and failures inside the cleanup itself.
+for (const table of ['tenants','profiles','services_catalog']) {
+  await run('No orphans after an exception inserting '+table, async () => {
+    db.throwInsertOn=table
+    const res = await call(request)
+    assert.equal(res.statusCode,500)
+    noWrites()
+  })
+}
+await run('Cleanup keeps going when one cleanup step fails, and reports it', async () => {
+  db.failInsertOn='services_catalog'
+  db.failDeleteOn='tenants'
+  const res = await call(request)
+  assert.equal(res.statusCode,500)
+  assert.match(JSON.parse(res.body).error, /soporte/)
+  // The tenant row could not be removed, but every other step still ran.
+  assert.deepEqual(db.authUsers, seed.authUsers, 'auth user removed')
+  assert.equal(db.tables.profiles.length, seed.tables.profiles.length, 'profile removed')
+  assert.equal(db.tables.services_catalog.length, seed.tables.services_catalog.length)
+  assert.equal(db.tables.tenants.length, seed.tables.tenants.length + 1, 'only the tenant row is left')
+})
+await run('Cleanup survives an exception in a cleanup step', async () => {
+  db.throwInsertOn='services_catalog'
+  db.throwDeleteOn='profiles'
+  const res = await call(request)
+  assert.equal(res.statusCode,500)
+  assert.deepEqual(db.authUsers, seed.authUsers, 'auth user removed')
+  assert.equal(db.tables.tenants.length, seed.tables.tenants.length, 'tenant removed')
+})
+await run('Auth user deletion failure is reported, not hidden', async () => {
+  db.failInsertOn='profiles'
+  db.failAuthDelete=true
+  const res = await call(request)
+  assert.equal(res.statusCode,500)
+  assert.match(JSON.parse(res.body).error, /soporte/)
+  assert.equal(db.tables.tenants.length, seed.tables.tenants.length, 'tenant removed')
+})
+await run('A retry after a failed signup succeeds with the same slug and email', async () => {
+  db.throwInsertOn='services_catalog'
+  assert.equal((await call(request)).statusCode,500)
+  noWrites()
+  db.throwInsertOn=null
+  await success(setup)
+})
 console.log('Guided registration: '+count+' scenarios passed')

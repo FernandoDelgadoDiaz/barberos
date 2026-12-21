@@ -58,6 +58,36 @@ const defaultServices = [
   { name: 'Diseño', base_price: 2000, duration_min: 45 }
 ]
 
+interface CreatedIds { userId?: string; tenantId?: string }
+
+/**
+ * Undo a partially created signup, newest first. Every step runs even if an
+ * earlier one fails or throws (the query builders are PromiseLike, not Promise:
+ * they have no .catch), and every returned error is checked. Deletes are scoped
+ * to the ids created by THIS request, so nothing else can be touched.
+ * Returns the steps that could not be undone (empty = clean, retry is safe).
+ */
+async function cleanupFailedSignup(created: CreatedIds): Promise<string[]> {
+  const problems: string[] = []
+  const step = async (label: string, action: () => PromiseLike<{ error: { message?: string } | null }>) => {
+    try {
+      const { error } = await action()
+      if (error) problems.push(`${label}: ${error.message ?? 'error'}`)
+    } catch (err) {
+      problems.push(`${label}: ${err instanceof Error ? err.message : String(err)}`)
+    }
+  }
+  const { tenantId, userId } = created
+  if (tenantId) {
+    await step('services_catalog', () => supabase.from('services_catalog').delete().eq('tenant_id', tenantId))
+    if (userId) await step('profiles', () => supabase.from('profiles').delete().eq('tenant_id', tenantId).eq('user_id', userId))
+    await step('tenants', () => supabase.from('tenants').delete().eq('id', tenantId))
+  }
+  if (userId) await step('auth user', () => supabase.auth.admin.deleteUser(userId))
+  if (problems.length) console.error('Signup cleanup incomplete — manual review needed', { tenantId, userId, problems })
+  return problems
+}
+
 export const handler = async (event: NetlifyFunctionEvent) => {
   // CORS headers
   const headers = {
@@ -84,9 +114,6 @@ export const handler = async (event: NetlifyFunctionEvent) => {
       body: JSON.stringify({ error: 'Method not allowed' }),
     }
   }
-
-  let tenantId: string | null = null
-  let userId: string | null = null
 
   try {
     const body: RequestBody = JSON.parse(event.body)
@@ -150,8 +177,23 @@ export const handler = async (event: NetlifyFunctionEvent) => {
       }
     }
 
-    // Start transaction (Supabase doesn't support true transactions across auth+db,
-    // so we'll implement manual rollback)
+    // Auth y base no comparten transacción: cada paso creado se registra y, ante
+    // cualquier falla (error devuelto o excepción), se deshace en orden inverso.
+    const created: CreatedIds = {}
+    const fail = async (step: string, detail: unknown) => {
+      console.error(`Signup step failed: ${step}`, detail)
+      const problems = await cleanupFailedSignup(created)
+      return {
+        statusCode: 500,
+        headers,
+        body: JSON.stringify({
+          error: problems.length
+            ? 'No pudimos crear tu barbería y quedó un registro incompleto. Escribinos a soporte antes de reintentar.'
+            : 'No pudimos crear tu barbería. No se guardó nada: podés intentar de nuevo.',
+        }),
+      }
+    }
+
     try {
       // 1. Create auth user
       const { data: authUser, error: authError } = await supabase.auth.admin.createUser({
@@ -164,16 +206,16 @@ export const handler = async (event: NetlifyFunctionEvent) => {
         }
       })
 
-      if (authError) {
+      if (authError || !authUser?.user) {
+        // Nothing was created yet (an existing email is rejected here, untouched).
         console.error('Auth create error:', authError)
         return {
           statusCode: 500,
           headers,
-          body: JSON.stringify({ error: 'Failed to create user: ' + authError.message }),
+          body: JSON.stringify({ error: 'Failed to create user: ' + (authError?.message ?? 'unknown') }),
         }
       }
-
-      userId = authUser.user.id
+      created.userId = authUser.user.id
 
       // 2. Create tenant
       const tenantInsert: TenantInsert = {
@@ -186,107 +228,49 @@ export const handler = async (event: NetlifyFunctionEvent) => {
         is_active: true,
         contact_phone: body.contact_phone || null
       }
-
       const { data: newTenant, error: tenantError } = await supabase
         .from('tenants')
         .insert(tenantInsert)
         .select()
         .single()
-
-      if (tenantError || !newTenant) {
-        console.error('Tenant create error:', tenantError)
-        // Rollback: delete auth user
-        if (userId) {
-          await supabase.auth.admin.deleteUser(userId)
-        }
-        return {
-          statusCode: 500,
-          headers,
-          body: JSON.stringify({ error: 'Failed to create tenant' }),
-        }
-      }
-
-      tenantId = newTenant.id
+      if (tenantError || !newTenant) return await fail('tenant', tenantError)
+      created.tenantId = newTenant.id
 
       // 3. Create owner profile
       const profileInsert = {
-        tenant_id: tenantId,
-        user_id: userId,
+        tenant_id: newTenant.id,
+        user_id: created.userId,
         role: 'owner' as const,
         display_name: body.owner_name,
         ...(setup ? { works_as_barber: setup.owner_mode !== 'manager', earning_mode: setup.owner_mode === 'barber_owner100' ? 'owner_100' : 'tenant_rules' } : {}),
         is_active: true
       }
+      const { error: profileError } = await supabase.from('profiles').insert(profileInsert)
+      if (profileError) return await fail('profile', profileError)
 
-      const { error: profileError } = await supabase
-        .from('profiles')
-        .insert(profileInsert)
-
-      if (profileError) {
-        console.error('Profile create error:', profileError)
-        // Rollback: delete tenant and auth user
-        await supabase.from('tenants').delete().eq('id', tenantId)
-        await supabase.auth.admin.deleteUser(userId)
-        return {
-          statusCode: 500,
-          headers,
-          body: JSON.stringify({ error: 'Failed to create profile' }),
-        }
-      }
-
-      // 4. Create only the new tenant’s selected services (legacy: default services)
+      // 4. Create only the new tenant's selected services (legacy: default services)
       const servicesInsert = (setup?.services ?? defaultServices).map(service => ({
-        tenant_id: tenantId,
+        tenant_id: newTenant.id,
         name: service.name,
         base_price: service.base_price,
         duration_min: service.duration_min,
         is_active: true
       }))
+      const { error: servicesError } = await supabase.from('services_catalog').insert(servicesInsert)
+      if (servicesError) return await fail('services', servicesError)
 
-      const { error: servicesError } = await supabase
-        .from('services_catalog')
-        .insert(servicesInsert)
-
-      if (servicesError) {
-        console.error('Services create error:', servicesError)
-        // Rollback: delete profile, tenant, and auth user
-        await supabase.from('profiles').delete().eq('user_id', userId).eq('tenant_id', tenantId)
-        await supabase.from('tenants').delete().eq('id', tenantId)
-        await supabase.auth.admin.deleteUser(userId)
-        return {
-          statusCode: 500,
-          headers,
-          body: JSON.stringify({ error: 'Failed to create default services' }),
-        }
-      }
-
-      // Success!
       return {
         statusCode: 200,
         headers,
         body: JSON.stringify({
-          tenant_id: tenantId,
+          tenant_id: newTenant.id,
           slug: body.slug,
           owner_email: body.owner_email,
           success: true
         }),
       }
-
-    } catch (transactionError: unknown) {
-      console.error('Transaction error:', transactionError)
-      // Comprehensive rollback
-      if (tenantId) {
-        await supabase.from('tenants').delete().eq('id', tenantId).catch(console.error)
-      }
-      if (userId) {
-        await supabase.auth.admin.deleteUser(userId).catch(console.error)
-      }
-      const errorMessage = transactionError instanceof Error ? transactionError.message : 'Transaction failed'
-      return {
-        statusCode: 500,
-        headers,
-        body: JSON.stringify({ error: errorMessage }),
-      }
+    } catch (stepError: unknown) {
+      return await fail('unexpected exception', stepError)
     }
 
   } catch (error: unknown) {
