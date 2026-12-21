@@ -7,6 +7,7 @@ on:
     branches:
       - feature/multibarber-economic-config
       - feature/guided-registration
+      - fix/precommercial-hardening
 
 jobs:
   build-and-lint:
