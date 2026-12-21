@@ -147,24 +147,29 @@ BEGIN
 
     -- Reparto entre líneas por mayor resto, en centavos (como log-service): cada
     -- línea recibe su parte entera y los centavos sobrantes van a las de mayor
-    -- fracción; a igual fracción, a la primera. El dueño de la línea recibe el
-    -- resto de la línea cuando los porcentajes suman 100.
+    -- fracción; a igual fracción, a la primera cargada. El dueño de la línea recibe
+    -- el resto de la línea cuando los porcentajes suman 100.
+    -- Producto en numeric (centavos × centavos supera bigint con importes
+    -- grandes: 50 millones al 50% da 1,25e19), con división entera explícita
+    -- (div) y resto exacto (mod). Todo es entero y no negativo.
+    -- Orden de carga: service_number_today, que log-service asigna en el orden
+    -- en que guarda las líneas (después fecha e id, solo por si hubiera empates).
     FOR l IN
       WITH lines AS (
-        SELECT s.*, round(s.price_charged * 100)::bigint AS pc,
-               row_number() OVER (ORDER BY s.created_at, s.id) AS pos
+        SELECT s.*, round(s.price_charged * 100)::numeric AS pc,
+               row_number() OVER (ORDER BY s.service_number_today, s.created_at, s.id) AS pos
         FROM public.service_logs s WHERE s.appointment_id = r.id AND s.price_charged > 0
       ), parts AS (
         SELECT lines.*,
-               (round(v_comm_barber * 100)::bigint * pc) / NULLIF(sum(pc) OVER (), 0)::bigint AS b_floor,
-               (round(v_comm_barber * 100)::bigint * pc) % NULLIF(sum(pc) OVER (), 0)::bigint AS b_rem,
-               (round(v_comm_owner * 100)::bigint * pc) / NULLIF(sum(pc) OVER (), 0)::bigint AS o_floor,
-               (round(v_comm_owner * 100)::bigint * pc) % NULLIF(sum(pc) OVER (), 0)::bigint AS o_rem
+               div(round(v_comm_barber * 100)::numeric * pc, NULLIF(sum(pc) OVER (), 0)) AS b_floor,
+               mod(round(v_comm_barber * 100)::numeric * pc, NULLIF(sum(pc) OVER (), 0)) AS b_rem,
+               div(round(v_comm_owner * 100)::numeric * pc, NULLIF(sum(pc) OVER (), 0)) AS o_floor,
+               mod(round(v_comm_owner * 100)::numeric * pc, NULLIF(sum(pc) OVER (), 0)) AS o_rem
         FROM lines
       ), ranked AS (
         SELECT parts.*,
-               round(v_comm_barber * 100)::bigint - (sum(b_floor) OVER ())::bigint AS b_left,
-               round(v_comm_owner * 100)::bigint - (sum(o_floor) OVER ())::bigint AS o_left,
+               round(v_comm_barber * 100)::numeric - sum(b_floor) OVER () AS b_left,
+               round(v_comm_owner * 100)::numeric - sum(o_floor) OVER () AS o_left,
                row_number() OVER (ORDER BY b_rem DESC, pos) AS b_rank,
                row_number() OVER (ORDER BY o_rem DESC, pos) AS o_rank
         FROM parts

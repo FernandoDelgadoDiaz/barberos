@@ -245,5 +245,44 @@ await t('P-5: La Barbería (pesos enteros) da exactamente lo mismo que la migrac
   assert.deepEqual(strip(got), strip([await appts(s2), await logs(s2)]))
 })
 
+await t('P-5 (2ª auditoría): extremo numérico, 50 millones al 50% sin desbordar bigint', async () => {
+  const s = await seed()
+  const gone = await attend(s, { services: [1] })
+  await attend(s, { services: [1] })
+  await attend(s, { services: [1] })
+  // 4ª (100% barbero) que pasa a 3ª (50/50) al anular: se recalcula con importes máximos.
+  const later = await attend(s, { services: [50_000_000, 49_999_999.99] })
+  await voidIt(gone, s.owner)
+  const [a] = (await appts(s)).filter(x => x.id === later)
+  const ls = (await logs(s)).filter(l => l.appointment_id === later)
+  const c = v => Math.round(v * 100)
+  const expected = splitAttention({ pricesCents: [5_000_000_000, 4_999_999_999], tipCents: 0, othersCents: 0, barberPct: 50, ownerPct: 50 })
+  assert.deepEqual([a.n, c(a.b), c(a.o)], [3, expected.totalBarberCents, expected.totalOwnerCents])
+  assert.equal(c(a.b) + c(a.o), 9_999_999_999)
+  assert.deepEqual(ls.map(l => [c(l.b), c(l.o)]), expected.lines.map(l => [l.barberCents, l.ownerCents]))
+})
+
+await t('P-5 (2ª auditoría): a igual fracción el centavo va a la primera línea cargada, como en la caja', async () => {
+  const s = await seed()
+  const gone = await attend(s, { services: [1] })
+  await attend(s, { services: [1] })
+  await attend(s, { services: [1] })
+  const later = await attend(s, { services: [0.01, 0.01, 0.01] })
+  // Misma hora en las tres líneas e ids en orden inverso al de carga: solo el orden
+  // de carga (service_number_today) reproduce el desempate de log-service.
+  const lines = await q('select id from service_logs where appointment_id = $1 order by service_number_today', [later])
+  const [{ created_at: same }] = await q('select min(created_at) as created_at from service_logs where appointment_id = $1', [later])
+  for (const [i, l] of lines.entries()) {
+    await q('update service_logs set id = $1, created_at = $2 where id = $3', [`${'fedcba'[i]}0000000-0000-4000-8000-000000000000`, same, l.id])
+  }
+  await voidIt(gone, s.owner)
+  // Lectura por id (f…, e…, d… = 1ª, 2ª, 3ª cargada): la anulación también renumera
+  // service_number_today, así que no sirve para identificar las líneas.
+  const ls = await q('select barber_earning::float b, owner_earning::float o from service_logs where appointment_id = $1 order by id desc', [later])
+  const c = v => Math.round(v * 100)
+  const expected = splitAttention({ pricesCents: [1, 1, 1], tipCents: 0, othersCents: 0, barberPct: 50, ownerPct: 50 })
+  assert.deepEqual(ls.map(l => [c(l.b), c(l.o)]), expected.lines.map(l => [l.barberCents, l.ownerCents]))
+})
+
 await db.end()
 console.log(`void_attention SQL: ${count} escenarios OK`)
