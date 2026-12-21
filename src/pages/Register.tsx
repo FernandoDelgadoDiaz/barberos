@@ -189,16 +189,23 @@ export function Register() {
       }
       setOwnerPassword('')
       setConfirmPassword('')
-      if (data.email_verification === 'pending') {
-        setVerifyPending(true)
-        setVerifyMessage((await resendConfirmation(ownerEmail, confirmPath)).message)
-      }
+      // P-6: la barbería ya está creada. El éxito se muestra enseguida y el correo
+      // de confirmación se manda después: si el envío tarda o falla, no se pierde
+      // la confirmación del alta y queda el botón para reenviarlo.
+      const pending = data.email_verification === 'pending'
+      setVerifyPending(pending)
       setSuccess(true)
+      if (pending) void sendConfirmation()
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Ocurrió un error. Probá nuevamente.')
     } finally {
       setBusy(false)
     }
+  }
+
+  async function sendConfirmation() {
+    setVerifyMessage('Estamos enviando el correo de confirmación…')
+    setVerifyMessage((await resendConfirmation(ownerEmail, confirmPath)).message)
   }
 
   if (success) return (
@@ -211,7 +218,7 @@ export function Register() {
           <div className="reg-info" data-testid="email-verification-pending" role="status">
             <strong>Confirmá tu correo para ingresar</strong>
             <p>{verifyMessage}</p>
-            <button type="button" className="reg-text-button" onClick={async () => setVerifyMessage((await resendConfirmation(ownerEmail, confirmPath)).message)}>Reenviar correo</button>
+            <button type="button" className="reg-text-button" onClick={() => void sendConfirmation()}>Reenviar correo</button>
           </div>
         )}
         <p className="reg-intro">Tus horarios, precios y comisiones ya están configurados.</p>

@@ -11,11 +11,17 @@ export function isEmailNotConfirmed(err: unknown): boolean {
 
 /** Reenvía el correo de confirmación. Devuelve un mensaje para mostrar. */
 export async function resendConfirmation(email: string, redirectPath: string): Promise<{ ok: boolean; message: string }> {
-  const { error } = await supabase.auth.resend({
-    type: 'signup',
-    email: email.trim(),
-    options: { emailRedirectTo: window.location.origin + redirectPath },
-  })
+  let error: { status?: number; message: string } | null
+  try {
+    ({ error } = await supabase.auth.resend({
+      type: 'signup',
+      email: email.trim(),
+      options: { emailRedirectTo: window.location.origin + redirectPath },
+    }))
+  } catch {
+    // Sin conexión: nunca se propaga, la pantalla muestra el mensaje y el botón.
+    error = { message: 'network' }
+  }
   if (!error) return { ok: true, message: `Te enviamos un correo a ${email.trim()}. Abrí el enlace para confirmar tu cuenta y después ingresá.` }
   if (error.status === 429 || /rate limit|seconds/i.test(error.message)) {
     return { ok: false, message: 'Ya te enviamos un correo hace instantes. Esperá un minuto y volvé a intentar.' }

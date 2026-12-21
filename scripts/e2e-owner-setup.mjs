@@ -37,7 +37,12 @@ async function scenario(name, opts, fn) {
     if(method==='OPTIONS') return route.fulfill({status:204,headers:cors,body:''})
     state.requests.push({method,path:url.pathname,query:url.search})
     if(opts.unconfirmed&&url.pathname==='/auth/v1/token') return route.fulfill({status:400,headers:cors,json:{code:'email_not_confirmed',error_code:'email_not_confirmed',msg:'Email not confirmed'}})
-    if(url.pathname==='/auth/v1/resend') {state.resends.push(req.postDataJSON());return route.fulfill({headers:cors,json:{}})}
+    if(url.pathname==='/auth/v1/resend') {
+      state.resends.push(req.postDataJSON())
+      if(opts.resendGate&&state.resends.length===1) await opts.resendGate.promise
+      if(opts.resendFail&&state.resends.length===1) return route.fulfill({status:500,headers:cors,json:{msg:'smtp down'}})
+      return route.fulfill({headers:cors,json:{}})
+    }
     if(url.pathname.startsWith('/auth/')) return route.fulfill({headers:cors,json:user})
     if(url.pathname==='/rest/v1/rpc/get_tenant_login_name') return route.fulfill({headers:cors,json:TENANT.name})
     if(!['GET','HEAD','OPTIONS'].includes(method)) {state.writes.push(url.pathname);return route.fulfill({status:500,json:{message:'Unexpected write'}})}
@@ -192,6 +197,43 @@ try {
     await page.getByRole('button',{name:'Reenviar correo'}).click()
     await page.waitForTimeout(200)
     assert.equal(state.resends.length,2,'reenvío')
+  })
+  const completeRegistration=async page=>{
+    await page.goto('/register')
+    await page.getByLabel('Nombre de tu barbería').fill('Synthetic shop')
+    await page.getByRole('radio',{name:/Solo administro/}).check()
+    await page.getByRole('button',{name:'Continuar',exact:true}).click()
+    await page.getByLabel('Precio en pesos ($)',{exact:true}).fill('12000')
+    await page.getByRole('button',{name:'Continuar',exact:true}).click()
+    await page.getByRole('checkbox',{name:/Confirmo que los precios/}).check()
+    await page.getByRole('button',{name:'Continuar',exact:true}).click()
+    await page.getByLabel('Tu nombre completo').fill('Synthetic owner')
+    await page.getByLabel('Teléfono de contacto').fill('0000000000')
+    await page.getByLabel('Correo electrónico').fill('test@example.invalid')
+    await page.getByLabel('Contraseña (mínimo 8 caracteres)',{exact:true}).fill('fake-E2E-password')
+    await page.getByLabel('Confirmar contraseña',{exact:true}).fill('fake-E2E-password')
+    await page.getByRole('checkbox',{name:/Acepto los/}).check()
+    await page.getByRole('button',{name:'Crear mi barbería',exact:true}).click()
+  }
+  {
+    let release; const gate={promise:new Promise(r=>{release=r})}
+    await scenario('Alta creada se muestra aunque el correo tarde (P-6)',{session:false,verification:'pending',resendGate:gate},async(page,state)=>{
+      await completeRegistration(page)
+      await page.getByTestId('email-verification-pending').waitFor()
+      await page.getByText('¡Tu barbería está lista!').waitFor()
+      await page.getByText(/Estamos enviando el correo de confirmación/).waitFor()
+      assert.equal(state.resends.length,1,'el envío está en curso, no bloquea el éxito')
+      release()
+      await page.getByText(/Te enviamos un correo a test@example.invalid/).waitFor()
+    })
+  }
+  await scenario('Si falla el envío del correo, el alta sigue confirmada y se puede reenviar (P-6)',{session:false,verification:'pending',resendFail:true},async(page,state)=>{
+    await completeRegistration(page)
+    await page.getByText('¡Tu barbería está lista!').waitFor()
+    await page.getByText(/No pudimos enviar el correo/).waitFor()
+    await page.getByRole('button',{name:'Reenviar correo'}).click()
+    await page.getByText(/Te enviamos un correo a test@example.invalid/).waitFor()
+    assert.equal(state.resends.length,2)
   })
   await scenario('Login con correo sin confirmar: explica y permite reenviar',{session:false,unconfirmed:true},async(page,state)=>{
     await page.goto('/login?tenant=synthetic-shop')
