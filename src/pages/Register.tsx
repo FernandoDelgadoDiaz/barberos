@@ -20,6 +20,12 @@ type Draft = {
   tiers: DraftTier[]
   confirmed: boolean
 }
+// Contacto de soporte (el mismo que usan las pantallas de suscripción).
+const SUPPORT_WHATSAPP = 'https://wa.me/542966785213'
+
+/** Qué guía mostrar cuando el alta no se pudo completar (P-3). */
+type SignupFailure = { kind: 'email_taken' } | { kind: 'support'; reference: string }
+
 const draftKey = 'barberos-registration-setup-v1'
 const steps = ['Tu barbería', 'Servicios', 'Comisiones', 'Tu cuenta']
 const emptyDraft = (): Draft => ({
@@ -99,6 +105,7 @@ export function Register() {
   const [acceptTerms, setAcceptTerms] = useState(false)
   const [honeypot, setHoneypot] = useState('') // anti-bot: hidden from people
   const [error, setError] = useState<string | null>(null)
+  const [failure, setFailure] = useState<SignupFailure | null>(null)
   const [busy, setBusy] = useState(false)
   const [success, setSuccess] = useState(false)
   const [verifyPending, setVerifyPending] = useState(false)
@@ -114,6 +121,7 @@ export function Register() {
 
   const patch = (value: Partial<Draft>) => {
     setError(null)
+    setFailure(null)
     setDraft(current => ({ ...current, ...value }))
   }
   const updateService = (index: number, value: Partial<DraftService>) =>
@@ -171,6 +179,7 @@ export function Register() {
     }
     if (!acceptTerms) { setError('Debés aceptar los términos de uso.'); return }
     setError(null)
+    setFailure(null)
     setBusy(true)
     try {
       const response = await fetch('/.netlify/functions/create-tenant', {
@@ -182,9 +191,25 @@ export function Register() {
           accept_terms: acceptTerms, terms_version: LEGAL_VERSION
         })
       })
-      const data = await response.json() as { error?: string; success?: boolean; email_verification?: string }
+      const data = await response.json() as { error?: string; success?: boolean; email_verification?: string; reason?: string; reference?: string }
       if (!response.ok || data.success !== true) {
-        if (response.status === 409) { patch({ step: 0 }); throw new Error('Ese enlace ya está en uso. Elegí otro.') }
+        // P-3: cada negativa trae su motivo. Los datos cargados se conservan.
+        const slugTaken = data.reason === 'slug_taken' || (response.status === 409 && !data.reason && /slug|enlace/i.test(data.error ?? ''))
+        if (slugTaken) {
+          patch({ step: 0 })
+          setError('Ese enlace ya está en uso. Elegí otro.')
+          return
+        }
+        if (data.reason === 'email_taken' || response.status === 409) {
+          setError(data.error || 'Ya hay una cuenta con este correo.')
+          setFailure({ kind: 'email_taken' })
+          return
+        }
+        if (data.reference) {
+          setError(data.error || 'No pudimos confirmar si tu barbería se creó. Escribinos a soporte con este código.')
+          setFailure({ kind: 'support', reference: data.reference })
+          return
+        }
         throw new Error(data.error || 'No pudimos crear tu barbería. Probá de nuevo.')
       }
       setOwnerPassword('')
@@ -339,6 +364,14 @@ export function Register() {
             <label className="reg-check"><input type="checkbox" checked={acceptTerms} onChange={e => setAcceptTerms(e.target.checked)} disabled={busy} /><span>Acepto los <a href="/terminos" target="_blank" rel="noopener noreferrer">términos y condiciones</a> y la <a href="/privacidad" target="_blank" rel="noopener noreferrer">política de privacidad</a>.</span></label>
           </div>}
           {error && <p className="reg-error" role="alert">{error}</p>}
+          {failure?.kind === 'email_taken' && <p className="reg-help" data-testid="signup-email-taken">
+            <a href="/login">Ir al ingreso</a>{' · '}
+            <a href={SUPPORT_WHATSAPP} target="_blank" rel="noopener noreferrer">Escribir a soporte</a>
+          </p>}
+          {failure?.kind === 'support' && <div className="reg-help" data-testid="signup-support">
+            <p>Código para soporte: <strong data-testid="signup-reference">{failure.reference}</strong></p>
+            <a href={`${SUPPORT_WHATSAPP}?text=${encodeURIComponent('Hola, mi alta en Barberos no se completó. Código: ' + failure.reference)}`} target="_blank" rel="noopener noreferrer">Escribir a soporte por WhatsApp</a>
+          </div>}
           <div className="reg-actions">
             <button className="reg-primary" type="submit" disabled={busy}>{draft.step === 3 ? busy ? 'Creando tu barbería…' : 'Crear mi barbería' : 'Continuar'}</button>
             {draft.step > 0 && <button type="button" className="reg-outline" onClick={() => patch({ step: draft.step - 1 })} disabled={busy}>Atrás</button>}

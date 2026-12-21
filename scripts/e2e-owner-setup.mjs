@@ -26,6 +26,8 @@ async function scenario(name, opts, fn) {
     if(url.host==='app.test') {
       if(url.pathname==='/.netlify/functions/create-tenant') {
         state.registration=req.postDataJSON()
+        state.requests.push('create-tenant')
+        if(opts.createTenant) return route.fulfill({status:opts.createTenant.status,json:opts.createTenant.json})
         return route.fulfill({json:{success:true,tenant_id:TENANT.id,slug:TENANT.slug,email_verification:opts.verification||'not_required'}})
       }
       let file=join(DIST,url.pathname)
@@ -214,6 +216,41 @@ try {
     await page.getByLabel('Confirmar contraseña',{exact:true}).fill('fake-E2E-password')
     await page.getByRole('checkbox',{name:/Acepto los/}).check()
     await page.getByRole('button',{name:'Crear mi barbería',exact:true}).click()
+  }
+  // P-3 (auditoría OpenAI 21/12): respuestas reales del servidor, con su forma exacta.
+  await scenario('Correo ya registrado (409): no vuelve al paso del enlace, conserva datos y guía al ingreso o a soporte (P-3)',
+    {session:false,createTenant:{status:409,json:{error:'Ya hay una cuenta con este correo. Si ya creaste tu barbería, ingresá desde el login. Si el registro anterior quedó incompleto, escribinos a soporte.',reason:'email_taken'}}},async(page)=>{
+    await completeRegistration(page)
+    const alert=page.getByRole('alert')
+    await alert.getByText(/Ya hay una cuenta con este correo/).waitFor()
+    assert.doesNotMatch(await alert.innerText(),/enlace/,'no habla del enlace')
+    assert.equal(await page.getByLabel('Correo electrónico').inputValue(),'test@example.invalid','sigue en el paso de la cuenta, con los datos')
+    assert.equal(await page.getByLabel('Tu nombre completo').inputValue(),'Synthetic owner')
+    assert.equal(await page.getByLabel('Nombre de tu barbería').count(),0,'no volvió al paso 1')
+    const help=page.getByTestId('signup-email-taken')
+    assert.equal(await help.getByRole('link',{name:'Ir al ingreso'}).getAttribute('href'),'/login')
+    assert.match(await help.getByRole('link',{name:'Escribir a soporte'}).getAttribute('href'),/^https:\/\/wa\.me\//)
+  })
+  await scenario('Enlace ocupado (409 slug_taken): vuelve al paso del enlace con su mensaje (P-3)',
+    {session:false,createTenant:{status:409,json:{error:'Ese enlace ya está en uso. Elegí otro.',reason:'slug_taken'}}},async(page)=>{
+    await completeRegistration(page)
+    await page.getByRole('alert').getByText('Ese enlace ya está en uso. Elegí otro.').waitFor()
+    assert.equal(await page.getByLabel('Nombre de tu barbería').inputValue(),'Synthetic shop','paso 1 con los datos')
+  })
+  {
+    const reference='0b6f3c1e-1d2a-4c5b-9e8f-7a6b5c4d3e2f'
+    await scenario('Resultado incierto (500 con referencia): muestra el código y cómo llegar a soporte (P-3)',
+      {session:false,createTenant:{status:500,json:{error:'No pudimos confirmar si tu barbería se creó. No reintentes con el mismo correo: escribinos a soporte con este código.',reason:'support',reference}}},async(page)=>{
+      await completeRegistration(page)
+      await page.getByRole('alert').getByText(/escribinos a soporte con este código/).waitFor()
+      assert.equal(await page.getByTestId('signup-reference').innerText(),reference,'el código se ve')
+      const link=page.getByTestId('signup-support').getByRole('link',{name:/soporte por WhatsApp/})
+      const href=await link.getAttribute('href')
+      assert.match(href,/^https:\/\/wa\.me\/542966785213\?text=/)
+      assert.ok(decodeURIComponent(href).includes(reference),'el mensaje a soporte lleva el código')
+      assert.equal(await page.getByLabel('Correo electrónico').inputValue(),'test@example.invalid','conserva los datos')
+      assert.doesNotMatch(await page.getByRole('alert').innerText(),/No se guardó nada/)
+    })
   }
   {
     let release; const gate={promise:new Promise(r=>{release=r})}
