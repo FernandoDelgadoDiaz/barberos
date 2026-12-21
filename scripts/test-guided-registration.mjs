@@ -1,6 +1,7 @@
 // Actual registration handler; memory-only data, no network or real users.
 import assert from 'node:assert/strict'
 import { validateRegistrationSetup } from '../src/utils/registrationSetup.ts'
+import { LEGAL_VERSION } from '../src/legal/legal.ts'
 process.env.SUPABASE_URL = 'http://memory.local'
 process.env.SUPABASE_SERVICE_ROLE_KEY = 'memory-only'
 const { db, resetDb } = await import('./support/supabase-memory.mjs')
@@ -33,7 +34,7 @@ const setup = {
 }
 const request = { barberia_name: 'New synthetic shop', slug: 'new-shop',
   owner_name: 'Synthetic owner', owner_email: 'new@example.invalid', owner_password: 'test-only-password',
-  contact_phone: '0000000000', setup }
+  contact_phone: '0000000000', setup, accept_terms: true, terms_version: LEGAL_VERSION }
 const call = body => handler({ httpMethod: 'POST', body: JSON.stringify(body) })
 const unchanged = () => {
   for (const [table, rows] of Object.entries(seed.tables)) {
@@ -255,5 +256,27 @@ await run('Con OWNER_EMAIL_VERIFICATION=required el dueño nuevo queda pendiente
   } finally {
     delete process.env.OWNER_EMAIL_VERIFICATION
   }
+})
+// P-7: aceptación obligatoria de Términos y Privacidad, registrada por el servidor.
+for (const [name, patch] of [
+  ['sin aceptar', { accept_terms: undefined }],
+  ['aceptación falsa', { accept_terms: false }],
+  ['aceptación como texto', { accept_terms: 'true' }],
+  ['versión vieja o ausente', { terms_version: '2020-01-01' }],
+]) {
+  await run('Términos: ' + name + ' → 400 sin escribir nada', async () => {
+    const response = await call({ ...request, ...patch })
+    assert.equal(response.statusCode, 400)
+    assert.match(JSON.parse(response.body).error, /términos/)
+    noWrites()
+  })
+}
+await run('Términos: la cuenta guarda versión y fecha de aceptación (app_metadata, fijado por el servidor)', async () => {
+  const before = Date.now()
+  const { profile } = await success(setup)
+  const meta = db.authUsers[profile.user_id].app_metadata
+  assert.equal(meta.terms_version, LEGAL_VERSION)
+  const at = Date.parse(meta.terms_accepted_at)
+  assert.ok(at >= before - 1000 && at <= Date.now() + 1000)
 })
 console.log('Guided registration: '+count+' scenarios passed')

@@ -17,6 +17,7 @@ import { History } from './pages/owner/History'
 import { Products } from './pages/owner/Products'
 import { Tenants } from './pages/superadmin/Tenants'
 import { PaymentResult } from './pages/PaymentResult'
+import { LegalPage } from './pages/Legal'
 
 export const router = createBrowserRouter([
   {
@@ -30,6 +31,14 @@ export const router = createBrowserRouter([
   {
     path: '/register',
     element: <Register />
+  },
+  {
+    path: '/terminos',
+    element: <LegalPage kind="terminos" />
+  },
+  {
+    path: '/privacidad',
+    element: <LegalPage kind="privacidad" />
   },
   {
     path: '/pago/exito',

@@ -19,14 +19,14 @@ async function scenario(name, opts, fn) {
   const session={access_token:'e2e.'+Buffer.from(JSON.stringify({sub:user.id,exp})).toString('base64url')+'.sig',
     token_type:'bearer',expires_in:3600,expires_at:exp,refresh_token:'r',user}
   const profile={id:'p1',user_id:user.id,tenant_id:TENANT.id,role:opts.role||'owner',display_name:'E2E',is_active:true,works_as_barber:opts.works===true,earning_mode:'tenant_rules'}
-  const state={barbers:opts.barbers??1,services:1,products:0,attention:false,fail:false,writes:[],reads:[],registration:null,requests:[]}
+  const state={barbers:opts.barbers??1,services:1,products:0,attention:false,fail:false,writes:[],reads:[],registration:null,requests:[],resends:[]}
   if(opts.session!==false) await context.addInitScript(s=>{if(!sessionStorage.getItem('seeded')){localStorage.setItem('barberos-auth-token',s);sessionStorage.setItem('seeded','1')}},JSON.stringify(session))
   await context.route('**/*',async route=>{
     const req=route.request(),url=new URL(req.url()),method=req.method()
     if(url.host==='app.test') {
       if(url.pathname==='/.netlify/functions/create-tenant') {
         state.registration=req.postDataJSON()
-        return route.fulfill({json:{success:true,tenant_id:TENANT.id,slug:TENANT.slug}})
+        return route.fulfill({json:{success:true,tenant_id:TENANT.id,slug:TENANT.slug,email_verification:opts.verification||'not_required'}})
       }
       let file=join(DIST,url.pathname)
       if(!extname(url.pathname)||!existsSync(file)) file=join(DIST,'index.html')
@@ -36,6 +36,8 @@ async function scenario(name, opts, fn) {
     const cors={'access-control-allow-origin':'*','access-control-expose-headers':'content-range','access-control-allow-methods':'GET,HEAD,POST,OPTIONS','access-control-allow-headers':req.headers()['access-control-request-headers']||'authorization,apikey,content-type,prefer,x-client-info'}
     if(method==='OPTIONS') return route.fulfill({status:204,headers:cors,body:''})
     state.requests.push({method,path:url.pathname,query:url.search})
+    if(opts.unconfirmed&&url.pathname==='/auth/v1/token') return route.fulfill({status:400,headers:cors,json:{code:'email_not_confirmed',error_code:'email_not_confirmed',msg:'Email not confirmed'}})
+    if(url.pathname==='/auth/v1/resend') {state.resends.push(req.postDataJSON());return route.fulfill({headers:cors,json:{}})}
     if(url.pathname.startsWith('/auth/')) return route.fulfill({headers:cors,json:user})
     if(url.pathname==='/rest/v1/rpc/get_tenant_login_name') return route.fulfill({headers:cors,json:TENANT.name})
     if(!['GET','HEAD','OPTIONS'].includes(method)) {state.writes.push(url.pathname);return route.fulfill({status:500,json:{message:'Unexpected write'}})}
@@ -141,9 +143,67 @@ try {
     assert.deepEqual(state.registration.setup.commission_rules.rules,[{from_service:1,to_service:null,barber_pct:70,owner_pct:30}])
     assert.equal(state.registration.setup.owner_mode,'manager')
     assert.equal(state.registration.website,'','A person never fills the anti-bot field')
+    assert.equal(state.registration.accept_terms,true)
+    assert.match(state.registration.terms_version,/^\d{4}-\d{2}-\d{2}/)
+    assert.equal(await page.getByTestId('email-verification-pending').count(),0,'sin verificación activada no se pide confirmar el correo')
     await page.getByRole('button',{name:'Ingresar y empezar'}).click()
     await page.waitForURL('**/login?tenant=synthetic-shop&setup=1')
     assert.equal(await page.evaluate(()=>sessionStorage.getItem('barberos-registration-setup-v1')),null)
+  })
+  await scenario('Términos y privacidad: enlaces desde el registro, páginas públicas marcadas como borrador',{session:false},async(page)=>{
+    for (const [path,heading] of [['/terminos','Términos y condiciones'],['/privacidad','Política de privacidad']]) {
+      await page.goto(path)
+      await page.getByRole('heading',{name:heading}).waitFor()
+      await page.getByTestId('legal-draft-notice').waitFor()
+      assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=window.innerWidth+1),'sin scroll horizontal')
+    }
+    await page.goto('/register')
+    for (const step of ['Nombre de tu barbería']) await page.getByLabel(step).fill('Synthetic shop')
+    await page.getByRole('radio',{name:/Solo administro/}).check()
+    await page.getByRole('button',{name:'Continuar',exact:true}).click()
+    await page.getByLabel('Precio en pesos ($)',{exact:true}).fill('12000')
+    await page.getByRole('button',{name:'Continuar',exact:true}).click()
+    await page.getByRole('checkbox',{name:/Confirmo que los precios/}).check()
+    await page.getByRole('button',{name:'Continuar',exact:true}).click()
+    assert.equal(await page.getByRole('link',{name:'términos y condiciones'}).getAttribute('href'),'/terminos')
+    assert.equal(await page.getByRole('link',{name:'política de privacidad'}).getAttribute('href'),'/privacidad')
+  })
+  await scenario('Verificación de correo activada: el alta pide confirmar y se puede reenviar',{session:false,verification:'pending'},async(page,state)=>{
+    await page.goto('/register')
+    await page.getByLabel('Nombre de tu barbería').fill('Synthetic shop')
+    await page.getByRole('radio',{name:/Solo administro/}).check()
+    await page.getByRole('button',{name:'Continuar',exact:true}).click()
+    await page.getByLabel('Precio en pesos ($)',{exact:true}).fill('12000')
+    await page.getByRole('button',{name:'Continuar',exact:true}).click()
+    await page.getByRole('checkbox',{name:/Confirmo que los precios/}).check()
+    await page.getByRole('button',{name:'Continuar',exact:true}).click()
+    await page.getByLabel('Tu nombre completo').fill('Synthetic owner')
+    await page.getByLabel('Teléfono de contacto').fill('0000000000')
+    await page.getByLabel('Correo electrónico').fill('test@example.invalid')
+    await page.getByLabel('Contraseña (mínimo 8 caracteres)',{exact:true}).fill('fake-E2E-password')
+    await page.getByLabel('Confirmar contraseña',{exact:true}).fill('fake-E2E-password')
+    await page.getByRole('checkbox',{name:/Acepto los/}).check()
+    await page.getByRole('button',{name:'Crear mi barbería',exact:true}).click()
+    await page.getByTestId('email-verification-pending').waitFor()
+    await page.getByText(/Te enviamos un correo a test@example.invalid/).waitFor()
+    assert.equal(state.resends.length,1)
+    assert.equal(state.resends[0].type,'signup')
+    assert.equal(state.resends[0].email,'test@example.invalid')
+    await page.getByRole('button',{name:'Reenviar correo'}).click()
+    await page.waitForTimeout(200)
+    assert.equal(state.resends.length,2,'reenvío')
+  })
+  await scenario('Login con correo sin confirmar: explica y permite reenviar',{session:false,unconfirmed:true},async(page,state)=>{
+    await page.goto('/login?tenant=synthetic-shop')
+    await page.locator('input[type=email]').fill('test@example.invalid')
+    await page.locator('input[type=password]').fill('fake-E2E-password')
+    await page.locator('button[type=submit]').click()
+    await page.getByText(/Todavía no confirmaste tu correo/).waitFor()
+    await page.getByTestId('resend-confirmation').click()
+    await page.getByText(/Te enviamos un correo/).waitFor()
+    assert.equal(state.resends.length,1)
+    assert.equal(state.resends[0].email,'test@example.invalid')
+    assert.equal(state.resends[0].type,'signup')
   })
 } finally {await browser.close()}
 console.log('Owner onboarding E2E:',scenarios,'scenarios passed')

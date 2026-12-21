@@ -4,6 +4,7 @@ import { useNavigate } from 'react-router-dom'
 import { validateRegistrationSetup } from '../utils/registrationSetup.ts'
 import type { OwnerMode, RegistrationSetup } from '../utils/registrationSetup.ts'
 import { resendConfirmation } from '../utils/emailVerification'
+import { LEGAL_VERSION } from '../legal/legal'
 import './register-setup.css'
 
 type DraftService = { name: string; price: string; duration: string }
@@ -177,7 +178,8 @@ export function Register() {
         body: JSON.stringify({
           barberia_name: draft.name.trim(), slug: draft.slug, owner_name: ownerName.trim(),
           owner_email: ownerEmail.trim(), owner_password: ownerPassword, contact_phone: contactPhone.trim(),
-          setup: result.value, website: honeypot
+          setup: result.value, website: honeypot,
+          accept_terms: acceptTerms, terms_version: LEGAL_VERSION
         })
       })
       const data = await response.json() as { error?: string; success?: boolean; email_verification?: string }
@@ -327,7 +329,7 @@ export function Register() {
             <label>Correo electrónico<input type="email" value={ownerEmail} onChange={e => setOwnerEmail(e.target.value)} autoComplete="email" required disabled={busy} /></label>
             <label>Contraseña (mínimo 8 caracteres)<input type="password" value={ownerPassword} onChange={e => setOwnerPassword(e.target.value)} autoComplete="new-password" minLength={8} required disabled={busy} /></label>
             <label>Confirmar contraseña<input type="password" value={confirmPassword} onChange={e => setConfirmPassword(e.target.value)} autoComplete="new-password" minLength={8} required disabled={busy} /></label>
-            <label className="reg-check"><input type="checkbox" checked={acceptTerms} onChange={e => setAcceptTerms(e.target.checked)} disabled={busy} /><span>Acepto los términos de uso y la política de privacidad.</span></label>
+            <label className="reg-check"><input type="checkbox" checked={acceptTerms} onChange={e => setAcceptTerms(e.target.checked)} disabled={busy} /><span>Acepto los <a href="/terminos" target="_blank" rel="noopener noreferrer">términos y condiciones</a> y la <a href="/privacidad" target="_blank" rel="noopener noreferrer">política de privacidad</a>.</span></label>
           </div>}
           {error && <p className="reg-error" role="alert">{error}</p>}
           <div className="reg-actions">

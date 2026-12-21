@@ -947,8 +947,8 @@ const Landing = () => {
               {
                 title: 'Legal',
                 items: [
-                  <span key="t" style={footerLinkStyle}>Términos</span>,
-                  <span key="p" style={footerLinkStyle}>Privacidad</span>,
+                  <a key="t" href="/terminos" style={{ ...footerLinkStyle, textDecoration: 'none' }}>Términos</a>,
+                  <a key="p" href="/privacidad" style={{ ...footerLinkStyle, textDecoration: 'none' }}>Privacidad</a>,
                 ],
               },
             ].map((col) => (

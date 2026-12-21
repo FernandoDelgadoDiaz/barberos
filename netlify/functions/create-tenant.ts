@@ -1,5 +1,6 @@
 import { createClient } from '@supabase/supabase-js'
 import { validateRegistrationSetup } from '../../src/utils/registrationSetup.ts'
+import { LEGAL_VERSION } from '../../src/legal/legal.ts'
 
 const supabaseUrl = process.env.SUPABASE_URL!
 const supabaseServiceKey = process.env.SUPABASE_SERVICE_ROLE_KEY!
@@ -17,6 +18,8 @@ interface RequestBody {
   contact_phone?: string
   setup?: unknown
   website?: unknown // honeypot: must stay empty
+  accept_terms?: unknown
+  terms_version?: unknown
 }
 
 interface TenantInsert {
@@ -148,6 +151,10 @@ export const handler = async (event: NetlifyFunctionEvent) => {
     if (typeof body.website === 'string' && body.website.trim() !== '') {
       return { statusCode: 400, headers, body: JSON.stringify({ error: 'No pudimos procesar el registro.' }) }
     }
+    // P-7: aceptación obligatoria de la versión vigente de Términos y Privacidad.
+    if (body.accept_terms !== true || body.terms_version !== LEGAL_VERSION) {
+      return { statusCode: 400, headers, body: JSON.stringify({ error: 'Para crear la cuenta tenés que aceptar los términos y condiciones y la política de privacidad vigentes. Si la página estaba abierta hace mucho, recargala.' }) }
+    }
 
     // Validate contact_phone (required, min 8 chars)
     if (!body.contact_phone || body.contact_phone.trim().length < 8) {
@@ -234,6 +241,12 @@ export const handler = async (event: NetlifyFunctionEvent) => {
         email: body.owner_email,
         password: body.owner_password,
         email_confirm: !requireEmailVerification(),
+        // P-7: constancia de aceptación en la cuenta, fijada por el servidor
+        // (app_metadata no es editable por el usuario).
+        app_metadata: {
+          terms_version: LEGAL_VERSION,
+          terms_accepted_at: new Date().toISOString(),
+        },
         user_metadata: {
           name: body.owner_name,
           role: 'owner'
