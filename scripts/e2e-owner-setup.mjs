@@ -19,7 +19,7 @@ async function scenario(name, opts, fn) {
   const session={access_token:'e2e.'+Buffer.from(JSON.stringify({sub:user.id,exp})).toString('base64url')+'.sig',
     token_type:'bearer',expires_in:3600,expires_at:exp,refresh_token:'r',user}
   const profile={id:'p1',user_id:user.id,tenant_id:TENANT.id,role:opts.role||'owner',display_name:'E2E',is_active:true,works_as_barber:opts.works===true,earning_mode:'tenant_rules'}
-  const state={barbers:opts.barbers??1,services:1,products:0,attention:false,fail:false,writes:[],reads:[],registration:null}
+  const state={barbers:opts.barbers??1,services:1,products:0,attention:false,fail:false,writes:[],reads:[],registration:null,requests:[]}
   if(opts.session!==false) await context.addInitScript(s=>{if(!sessionStorage.getItem('seeded')){localStorage.setItem('barberos-auth-token',s);sessionStorage.setItem('seeded','1')}},JSON.stringify(session))
   await context.route('**/*',async route=>{
     const req=route.request(),url=new URL(req.url()),method=req.method()
@@ -33,25 +33,28 @@ async function scenario(name, opts, fn) {
       return route.fulfill({body:readFileSync(file),headers:{'content-type':MIME[extname(file)]||'application/octet-stream'}})
     }
     if(url.host!=='e2e.supabase.test') return route.fulfill({status:204,body:''})
-    if(url.pathname.startsWith('/auth/')) return route.fulfill({json:user})
-    if(url.pathname==='/rest/v1/rpc/get_tenant_login_name') return route.fulfill({json:TENANT.name})
+    const cors={'access-control-allow-origin':'*','access-control-expose-headers':'content-range','access-control-allow-methods':'GET,HEAD,POST,OPTIONS','access-control-allow-headers':req.headers()['access-control-request-headers']||'authorization,apikey,content-type,prefer,x-client-info'}
+    if(method==='OPTIONS') return route.fulfill({status:204,headers:cors,body:''})
+    state.requests.push({method,path:url.pathname,query:url.search})
+    if(url.pathname.startsWith('/auth/')) return route.fulfill({headers:cors,json:user})
+    if(url.pathname==='/rest/v1/rpc/get_tenant_login_name') return route.fulfill({headers:cors,json:TENANT.name})
     if(!['GET','HEAD','OPTIONS'].includes(method)) {state.writes.push(url.pathname);return route.fulfill({status:500,json:{message:'Unexpected write'}})}
     const table=url.pathname.slice('/rest/v1/'.length)
     const scoped=url.searchParams.get('tenant_id')==='eq.'+TENANT.id
     const guideQuery=scoped&&(method==='HEAD'||(table==='service_logs'&&url.searchParams.get('select')==='id'&&url.searchParams.has('price_charged')))
     if(guideQuery) {
       state.reads.push({table,method})
-      if(state.fail) return route.fulfill({status:503,json:{message:'simulated failure'}})
+      if(state.fail) return route.fulfill({status:503,headers:cors,json:{message:'simulated failure'}})
       if(method==='HEAD') {
         const n=table==='profiles'?state.barbers:url.searchParams.get('category')==='eq.producto'?state.products:state.services
-        return route.fulfill({status:200,headers:{'content-range':'*/'+n},body:''})
+        return route.fulfill({status:200,headers:{...cors,'content-range':'*/'+n},body:''})
       }
-      return route.fulfill({json:state.attention?[{id:'completed-service'}]:[]})
+      return route.fulfill({headers:cors,json:state.attention?[{id:'completed-service'}]:[]})
     }
     const rows={profiles:[profile],tenants:[TENANT],service_logs:[],shifts:[],services_catalog:[],daily_expenses:[]}[table]||[]
-    if(method==='HEAD') return route.fulfill({status:200,headers:{'content-range':'*/'+rows.length},body:''})
-    if((req.headers().accept||'').includes('vnd.pgrst.object')) return route.fulfill({json:rows[0]||null})
-    return route.fulfill({json:rows})
+    if(method==='HEAD') return route.fulfill({status:200,headers:{...cors,'content-range':'*/'+rows.length},body:''})
+    if((req.headers().accept||'').includes('vnd.pgrst.object')) return route.fulfill({headers:cors,json:rows[0]||null})
+    return route.fulfill({headers:cors,json:rows})
   })
   const page=await context.newPage()
   try {
@@ -59,6 +62,10 @@ async function scenario(name, opts, fn) {
     assert.deepEqual(state.writes,[],'Onboarding must not send database mutations')
     scenarios++
     console.log('  ✓',name)
+  } catch (error) {
+    // Synthetic test only; capture UI + request shapes to diagnose the failing seam.
+    console.error('FAILED:',name,await page.locator('body').innerText().catch(()=>''),JSON.stringify(state.requests))
+    throw error
   } finally { await context.close() }
 }
 

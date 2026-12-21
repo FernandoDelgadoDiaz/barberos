@@ -32,3 +32,6 @@ Pendientes independientes: alinear duración de prueba gratuita con la oferta p�
 - 12 escenarios locales del helper de navegación y lecturas/progreso de la guía aprobados. Reejecutados: 26 de alta, todos los escenarios del handler de ventas y escenarios económicos, aprobados.
 - Se agregó E2E de alta y guía con API interceptada, incluido el login normal, el dueño sin empleados, errores de lectura y mobile/desktop. Pendiente resultado de ejecución en CI, junto al build y lint. CI estándar de GitHub en repo público, sin despliegue, rama feature/guided-registration únicamente.
 - Próxima acción: completar validación de CI y revisar la interfaz en una ejecución aislada. No merge/publish sin autorización. La guía no realiza cambios de configuración ni escribe ventas: lo hace el usuario en las pantallas originales.
+
+### Validación CI inicial
+- Run 50715514036, commit 43db86b: instalación, pruebas de lógica, SQL desechable, TypeScript/build y E2E de caja, actualización y persistencia de sesión: aprobados. La prueba E2E nueva abrió la guía pero no mostró el progreso esperado; se ajustó el simulador para exponer Content-Range vía CORS y dar diagnóstico de solicitudes si vuelve a fallar. Resultado de revalidación pendiente; no se afirma todavía que el flujo completo esté validado.
