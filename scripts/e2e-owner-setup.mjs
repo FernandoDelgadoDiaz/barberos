@@ -85,7 +85,7 @@ try {
       await page.getByText('3 de 3',{exact:true}).waitFor()
       await page.getByRole('link',{name:'Volver al panel'}).click()
       await page.waitForURL('**/owner/live')
-      assert.equal(await page.getByTestId('owner-setup').count(),0)
+      await page.getByTestId('owner-setup').waitFor({state:'detached'})
     })
   }
   await scenario('Solo owner with no employees is ready to work; products optional',{works:true,barbers:0},async(page)=>{
@@ -105,18 +105,18 @@ try {
   await scenario('Ordinary owner login unchanged',{},async(page,state)=>{
     await page.goto('/login?tenant=synthetic-shop')
     await page.waitForURL('**/owner/live')
-    assert.equal(await page.getByTestId('owner-setup').count(),0)
+    await page.getByTestId('owner-setup').waitFor({state:'detached'})
     assert.equal(state.reads.length,0)
   })
   await scenario('Wrong shop link cannot redirect into onboarding for another tenant',{},async(page)=>{
     await page.goto('/login?tenant=other&setup=1')
     await page.waitForURL('**/owner/live')
-    assert.equal(await page.getByTestId('owner-setup').count(),0)
+    await page.getByTestId('owner-setup').waitFor({state:'detached'})
   })
   await scenario('Barber role keeps usual home even with setup query',{role:'barber'},async(page)=>{
     await page.goto('/login?tenant=synthetic-shop&setup=1')
     await page.waitForURL('**/barber/dashboard')
-    assert.equal(await page.getByTestId('owner-setup').count(),0)
+    await page.getByTestId('owner-setup').waitFor({state:'detached'})
   })
   await scenario('Public registration four steps submit exact configuration, then explicit guide link',{session:false},async(page,state)=>{
     await page.goto('/register')

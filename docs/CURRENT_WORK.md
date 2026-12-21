@@ -35,3 +35,4 @@ Pendientes independientes: alinear duración de prueba gratuita con la oferta p�
 
 ### Validación CI inicial
 - Run 50715514036, commit 43db86b: instalación, pruebas de lógica, SQL desechable, TypeScript/build y E2E de caja, actualización y persistencia de sesión: aprobados. La prueba E2E nueva abrió la guía pero no mostró el progreso esperado; se ajustó el simulador para exponer Content-Range vía CORS y dar diagnóstico de solicitudes si vuelve a fallar. Resultado de revalidación pendiente; no se afirma todavía que el flujo completo esté validado.
+- Run 50716184038: build y lógica aprobados nuevamente. El E2E confirmó la guía de 390 px y progreso de 2 a 3; falló una aserción inmediata tras cambiar URL porque React aún no desmontaba la pantalla. Se ajustó la espera al desmontaje real del componente. Pendiente corrida completa.
