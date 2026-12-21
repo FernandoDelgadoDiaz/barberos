@@ -202,4 +202,34 @@ for (const resets of [true, false]) {
   })
 }
 
+// P-5: con centavos, todo cierra exacto (sin medios centavos que se redondeen
+// por separado en cada lado).
+await scenario('Centavos: barbero + dueño = cobrado, líneas = totales de la atención', async () => {
+  db.tables.services_catalog.find(c => c.id === P.coca.id).base_price = 0.1
+  const r = await post(payload({
+    services: [{ ...P.corte, base_price: 0.01 }, { ...P.barba, base_price: 0.02 }],
+    products: [P.coca], qty: { [P.coca.id]: 3 }, tip: '0.05',
+  }))
+  assert.equal(r.status, 200, JSON.stringify(r.body))
+  const a = last(appts())
+  const ls = logs().filter(l => l.appointment_id === a.id)
+  const cents = v => Math.round(Number(v) * 100)
+  assert.equal(cents(a.total_price), 3)
+  assert.equal(cents(a.total_barber_earning) + cents(a.total_owner_earning), 3 + 5 + 30, 'servicios + propina + productos')
+  assert.equal(ls.reduce((s, l) => s + cents(l.barber_earning), 0), cents(a.total_barber_earning))
+  assert.equal(ls.reduce((s, l) => s + cents(l.owner_earning), 0), cents(a.total_owner_earning))
+  for (const l of ls) for (const k of ['barber_earning', 'owner_earning', 'price_charged', 'tip_amount', 'others_amount']) {
+    assert.ok(Number.isInteger(Math.round(Number(l[k]) * 1e6) / 1e4), `${k} con más de 2 decimales: ${l[k]}`)
+  }
+  const sale = db.tables.product_sales.find(p => p.appointment_id === a.id)
+  assert.equal(sale.line_total, 0.3, 'line_total exacto (no 0.30000000000000004)')
+  assert.deepEqual([cents(a.total_barber_earning), cents(a.total_owner_earning)], [7, 31], '1,5 centavos → 2 al barbero (más 5 de propina), 1 al dueño (más 30 de productos)')
+})
+
+await scenario('Precio menor a un centavo se rechaza', async () => {
+  const r = await post(payload({ services: [{ ...P.corte, base_price: 0.004 }] }))
+  assert.equal(r.status, 400)
+  assert.equal(appts().length, 0)
+})
+
 console.log('log-service handler: all checkout scenarios passed')
