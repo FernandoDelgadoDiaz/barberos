@@ -1,6 +1,13 @@
 # Barberos — Endurecimiento precomercial
 
-## Estado (22/12/2026, cierre previo a publicación)
+## Estado (22/12/2026, cierre técnico definitivo)
+Sobre la auditoría final de OpenAI a `b172421`. Sin fusionar ni publicar; ninguna migración aplicada. Después de esto el desarrollo queda congelado hasta la publicación autorizada.
+
+- **R-8 · Reversión exacta de la anulación.** En producción la función se aplicó sin los comentarios del archivo, así que reaplicar la migración original deja otra huella. Ahora se toma en T0 una copia exacta, solo lectura (`scripts/release/capture-void-attention.sql`), con definición, propietario y permisos, y se guarda en privado. Es la reversión. El ensayo parte de la huella de producción y comprueba que la copia la restaura, también si cambiaron el propietario o los permisos.
+- **R-9 · Consulta del intervalo.** `voided_attentions` usa `voided_at`. Las consultas de control (`baseline.sql`, `interval-check.sql`, `snapshot.sql`) se verificaron por lectura en producción.
+- **P-7 · Versiones legales.** La versión es `<fecha>+<huella del texto>`: no se puede cambiar el texto sin cambiar la versión. Cada versión guarda su texto en `src/legal/history/`, y lo que ya está en master no se borra ni se edita. Los términos siguen sin publicarse hasta tener los datos legales y la autorización.
+
+## Estado anterior (22/12/2026, cierre previo a publicación)
 Sobre la auditoría de OpenAI al PR #31 (`36747ad`). Sin fusionar ni publicar; ninguna migración aplicada.
 
 - **Ensayo de migraciones.** Un archivo con `BEGIN`/`COMMIT` propios, ensayado dentro de `BEGIN ... ROLLBACK`, queda aplicado igual (reproducido en PostgreSQL 17). La migración pendiente de anulación en centavos ya no los trae; el CI rechaza cualquier migración pendiente que los tenga. `scripts/release/` tiene la foto de solo lectura y la reversión de cada migración, y `test-release-rehearsal-sql` comprueba que el ensayo no deja rastro, que la aplicación es atómica y que la reversión deja la foto idéntica. El CI pasa a PostgreSQL 17, la versión de producción.
