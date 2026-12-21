@@ -15,7 +15,7 @@ jobs:
     # Disposable Postgres for the void_attention migration test.
     services:
       postgres:
-        image: postgres:16
+        image: postgres:17 # misma versión mayor que producción (P-9)
         env:
           POSTGRES_PASSWORD: postgres
         ports: ['5432:5432']
@@ -61,6 +61,10 @@ jobs:
         env:
           PGTEST_URL: postgres://postgres:postgres@localhost:5432/postgres
       - run: node scripts/test-signup-cap-sql.mjs
+        env:
+          PGTEST_URL: postgres://postgres:postgres@localhost:5432/postgres
+      # Ensayo de la publicación: ROLLBACK sin rastro, aplicación atómica y reversión.
+      - run: node scripts/test-release-rehearsal-sql.mjs
         env:
           PGTEST_URL: postgres://postgres:postgres@localhost:5432/postgres
       - run: npm run build

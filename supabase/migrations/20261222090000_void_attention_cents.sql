@@ -6,8 +6,10 @@
 -- cuando el dueño anula una atención, y solo sobre las posteriores de ese turno.
 --
 -- Reversión: volver a aplicar la función de 20261206000000_owner_void_attention.sql.
-
-BEGIN;
+-- (scripts/release/revert-void-attention-cents.sql).
+--
+-- Sin BEGIN/COMMIT propios: así un ensayo puede envolverla en BEGIN ... ROLLBACK
+-- sin dejarla aplicada. Para aplicarla de forma atómica, ver scripts/release/README.md.
 
 CREATE OR REPLACE FUNCTION public.void_attention(
   p_appointment_id uuid,
@@ -249,4 +251,3 @@ $$;
 REVOKE EXECUTE ON FUNCTION public.void_attention(uuid, uuid, text) FROM PUBLIC, anon, authenticated;
 GRANT EXECUTE ON FUNCTION public.void_attention(uuid, uuid, text) TO service_role;
 
-COMMIT;
