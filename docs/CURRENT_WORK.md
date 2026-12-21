@@ -1,6 +1,6 @@
 # Barberos — Endurecimiento precomercial
 
-## Estado (23/12/2026)
+## Estado (21/12/2026, segunda pasada)
 Rama `fix/precommercial-hardening`, creada desde master `a81f602`. Segunda pasada sobre la auditoría independiente del 21/12 (P-3, R-4, R-7, P-5, R-6, P-6 y marca). Sin fusionar ni publicar. Ninguna migración aplicada en producción. No se crearon datos de prueba en producción ni se modificaron variables de entorno.
 
 La fuente de verdad de la auditoría (hallazgos R-n / P-n, evidencia y registro de auditores) es el documento privado compartido. Este archivo es el resumen público.
