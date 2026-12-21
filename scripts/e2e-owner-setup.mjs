@@ -1,0 +1,148 @@
+// All network is intercepted; never contacts production or creates real records.
+import assert from 'node:assert/strict'
+import { existsSync, readFileSync } from 'node:fs'
+import { extname, join, resolve } from 'node:path'
+import { chromium } from 'playwright-core'
+
+const DIST=resolve(process.argv[2]||'dist-e2e')
+assert.ok(existsSync(join(DIST,'index.html')))
+const MIME={'.js':'text/javascript','.css':'text/css','.html':'text/html','.svg':'image/svg+xml','.png':'image/png','.jpg':'image/jpeg','.webmanifest':'application/manifest+json'}
+const TENANT={id:'t1',slug:'synthetic-shop',name:'Barbería E2E',is_active:true,is_exempt_trial:true,subscription_status:'active',opening_time:'09:00',closing_time:'21:00',
+  commission_rules:{resets_daily:true,rules:[{from_service:1,to_service:null,barber_pct:50,owner_pct:50}]}}
+const browser=await chromium.launch(process.env.CHROMIUM_PATH?{executablePath:process.env.CHROMIUM_PATH}:{channel:'chrome'})
+let scenarios=0
+async function scenario(name, opts, fn) {
+  const context=await browser.newContext({viewport:{width:opts.width||390,height:844},isMobile:(opts.width||390)<768,
+    hasTouch:(opts.width||390)<768,baseURL:'http://app.test',serviceWorkers:'block'})
+  const user={id:'u1',aud:'authenticated',role:'authenticated',email:'test@example.invalid',app_metadata:{},user_metadata:{},created_at:'2026-01-01T00:00:00Z'}
+  const exp=Math.floor(Date.now()/1000)+3600
+  const session={access_token:'e2e.'+Buffer.from(JSON.stringify({sub:user.id,exp})).toString('base64url')+'.sig',
+    token_type:'bearer',expires_in:3600,expires_at:exp,refresh_token:'r',user}
+  const profile={id:'p1',user_id:user.id,tenant_id:TENANT.id,role:opts.role||'owner',display_name:'E2E',is_active:true,works_as_barber:opts.works===true,earning_mode:'tenant_rules'}
+  const state={barbers:opts.barbers??1,services:1,products:0,attention:false,fail:false,writes:[],reads:[],registration:null,requests:[]}
+  if(opts.session!==false) await context.addInitScript(s=>{if(!sessionStorage.getItem('seeded')){localStorage.setItem('barberos-auth-token',s);sessionStorage.setItem('seeded','1')}},JSON.stringify(session))
+  await context.route('**/*',async route=>{
+    const req=route.request(),url=new URL(req.url()),method=req.method()
+    if(url.host==='app.test') {
+      if(url.pathname==='/.netlify/functions/create-tenant') {
+        state.registration=req.postDataJSON()
+        return route.fulfill({json:{success:true,tenant_id:TENANT.id,slug:TENANT.slug}})
+      }
+      let file=join(DIST,url.pathname)
+      if(!extname(url.pathname)||!existsSync(file)) file=join(DIST,'index.html')
+      return route.fulfill({body:readFileSync(file),headers:{'content-type':MIME[extname(file)]||'application/octet-stream'}})
+    }
+    if(url.host!=='e2e.supabase.test') return route.fulfill({status:204,body:''})
+    const cors={'access-control-allow-origin':'*','access-control-expose-headers':'content-range','access-control-allow-methods':'GET,HEAD,POST,OPTIONS','access-control-allow-headers':req.headers()['access-control-request-headers']||'authorization,apikey,content-type,prefer,x-client-info'}
+    if(method==='OPTIONS') return route.fulfill({status:204,headers:cors,body:''})
+    state.requests.push({method,path:url.pathname,query:url.search})
+    if(url.pathname.startsWith('/auth/')) return route.fulfill({headers:cors,json:user})
+    if(url.pathname==='/rest/v1/rpc/get_tenant_login_name') return route.fulfill({headers:cors,json:TENANT.name})
+    if(!['GET','HEAD','OPTIONS'].includes(method)) {state.writes.push(url.pathname);return route.fulfill({status:500,json:{message:'Unexpected write'}})}
+    const table=url.pathname.slice('/rest/v1/'.length)
+    const scoped=url.searchParams.get('tenant_id')==='eq.'+TENANT.id
+    const guideQuery=scoped&&(method==='HEAD'||(table==='service_logs'&&url.searchParams.get('select')==='id'&&url.searchParams.has('price_charged')))
+    if(guideQuery) {
+      state.reads.push({table,method})
+      if(state.fail) return route.fulfill({status:503,headers:cors,json:{message:'simulated failure'}})
+      if(method==='HEAD') {
+        const n=table==='profiles'?state.barbers:url.searchParams.get('category')==='eq.producto'?state.products:state.services
+        return route.fulfill({status:200,headers:{...cors,'content-range':'*/'+n},body:''})
+      }
+      return route.fulfill({headers:cors,json:state.attention?[{id:'completed-service'}]:[]})
+    }
+    const rows={profiles:[profile],tenants:[TENANT],service_logs:[],shifts:[],services_catalog:[],daily_expenses:[]}[table]||[]
+    if(method==='HEAD') return route.fulfill({status:200,headers:{...cors,'content-range':'*/'+rows.length},body:''})
+    if((req.headers().accept||'').includes('vnd.pgrst.object')) return route.fulfill({headers:cors,json:rows[0]||null})
+    return route.fulfill({headers:cors,json:rows})
+  })
+  const page=await context.newPage()
+  try {
+    await fn(page,state)
+    assert.deepEqual(state.writes,[],'Onboarding must not send database mutations')
+    scenarios++
+    console.log('  ✓',name)
+  } catch (error) {
+    // Synthetic test only; capture UI + request shapes to diagnose the failing seam.
+    console.error('FAILED:',name,await page.locator('body').innerText().catch(()=>''),JSON.stringify(state.requests))
+    throw error
+  } finally { await context.close() }
+}
+
+try {
+  for(const width of [390,1280]) {
+    await scenario('Owner explicitly opens guide; progress refresh and navigation at '+width+'px',{width},async(page,state)=>{
+      await page.goto('/login?tenant=synthetic-shop&setup=1')
+      await page.getByRole('heading',{name:'Primeros pasos',exact:true}).waitFor()
+      await page.getByText('2 de 3',{exact:true}).waitFor()
+      assert.ok(state.reads.length>=4)
+      assert.equal(await page.getByRole('link',{name:'Cargar productos'}).getAttribute('href'),'/owner/services')
+      assert.equal(await page.getByRole('link',{name:'Administrar equipo'}).getAttribute('href'),'/owner/barbers')
+      assert.equal(await page.getByText('Opcional',{exact:true}).count(),1)
+      assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=window.innerWidth+1),'horizontal overflow')
+      state.attention=true
+      await page.getByRole('button',{name:'Actualizar progreso'}).click()
+      await page.getByText('3 de 3',{exact:true}).waitFor()
+      await page.getByRole('link',{name:'Volver al panel'}).click()
+      await page.waitForURL('**/owner/live')
+      await page.getByTestId('owner-setup').waitFor({state:'detached'})
+    })
+  }
+  await scenario('Solo owner with no employees is ready to work; products optional',{works:true,barbers:0},async(page)=>{
+    await page.goto('/owner/setup')
+    await page.getByText('2 de 3',{exact:true}).waitFor()
+    assert.equal(await page.getByRole('link',{name:'Ir a mi panel de barbero'}).getAttribute('href'),'/barber/dashboard')
+  })
+  await scenario('Failure shows retry rather than pretending setup is empty',{},async(page,state)=>{
+    state.fail=true
+    await page.goto('/owner/setup')
+    await page.getByRole('alert').getByText('No pudimos comprobar el progreso.').waitFor()
+    assert.equal(await page.getByText('0 de 3',{exact:true}).count(),0)
+    state.fail=false
+    await page.getByRole('button',{name:'Reintentar'}).click()
+    await page.getByText('2 de 3',{exact:true}).waitFor()
+  })
+  await scenario('Ordinary owner login unchanged',{},async(page,state)=>{
+    await page.goto('/login?tenant=synthetic-shop')
+    await page.waitForURL('**/owner/live')
+    await page.getByTestId('owner-setup').waitFor({state:'detached'})
+    assert.equal(state.reads.length,0)
+  })
+  await scenario('Wrong shop link cannot redirect into onboarding for another tenant',{},async(page)=>{
+    await page.goto('/login?tenant=other&setup=1')
+    await page.waitForURL('**/owner/live')
+    await page.getByTestId('owner-setup').waitFor({state:'detached'})
+  })
+  await scenario('Barber role keeps usual home even with setup query',{role:'barber'},async(page)=>{
+    await page.goto('/login?tenant=synthetic-shop&setup=1')
+    await page.waitForURL('**/barber/dashboard')
+    await page.getByTestId('owner-setup').waitFor({state:'detached'})
+  })
+  await scenario('Public registration four steps submit exact configuration, then explicit guide link',{session:false},async(page,state)=>{
+    await page.goto('/register')
+    await page.getByLabel('Nombre de tu barbería').fill('Synthetic shop')
+    await page.getByRole('radio',{name:/Solo administro/}).check()
+    await page.getByRole('button',{name:'Continuar',exact:true}).click()
+    await page.getByLabel('Precio en pesos ($)',{exact:true}).fill('12000')
+    await page.getByRole('button',{name:'Continuar',exact:true}).click()
+    await page.getByLabel('Barbero (%)',{exact:true}).fill('70')
+    await page.getByRole('checkbox',{name:/Confirmo que los precios/}).check()
+    await page.getByRole('button',{name:'Continuar',exact:true}).click()
+    await page.getByLabel('Tu nombre completo').fill('Synthetic owner')
+    await page.getByLabel('Teléfono de contacto').fill('0000000000')
+    await page.getByLabel('Correo electrónico').fill('test@example.invalid')
+    await page.getByLabel('Contraseña (mínimo 8 caracteres)',{exact:true}).fill('fake-E2E-password')
+    await page.getByLabel('Confirmar contraseña',{exact:true}).fill('fake-E2E-password')
+    await page.getByRole('checkbox',{name:/Acepto los términos/}).check()
+    assert.ok(await page.evaluate(()=>!(sessionStorage.getItem('barberos-registration-setup-v1')||'').includes('fake-E2E-password')))
+    await page.getByRole('button',{name:'Crear mi barbería',exact:true}).click()
+    await page.getByRole('heading',{name:'¡Tu barbería está lista!'}).waitFor()
+    assert.deepEqual(state.registration.setup.services,[{name:'Corte',base_price:12000,duration_min:30}])
+    assert.deepEqual(state.registration.setup.commission_rules.rules,[{from_service:1,to_service:null,barber_pct:70,owner_pct:30}])
+    assert.equal(state.registration.setup.owner_mode,'manager')
+    await page.getByRole('button',{name:'Ingresar y empezar'}).click()
+    await page.waitForURL('**/login?tenant=synthetic-shop&setup=1')
+    assert.equal(await page.evaluate(()=>sessionStorage.getItem('barberos-registration-setup-v1')),null)
+  })
+} finally {await browser.close()}
+console.log('Owner onboarding E2E:',scenarios,'scenarios passed')

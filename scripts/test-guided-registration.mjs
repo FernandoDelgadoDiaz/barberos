@@ -1,0 +1,155 @@
+// Actual registration handler; memory-only data, no network or real users.
+import assert from 'node:assert/strict'
+import { validateRegistrationSetup } from '../src/utils/registrationSetup.ts'
+process.env.SUPABASE_URL = 'http://memory.local'
+process.env.SUPABASE_SERVICE_ROLE_KEY = 'memory-only'
+const { db, resetDb } = await import('./support/supabase-memory.mjs')
+const { handler } = await import('../netlify/functions/create-tenant.ts')
+
+const rules = [
+  { from_service: 1, to_service: 3, barber_pct: 50, owner_pct: 50 },
+  { from_service: 4, to_service: 4, barber_pct: 100, owner_pct: 0 },
+  { from_service: 5, to_service: null, barber_pct: 50, owner_pct: 50 }
+]
+const seed = {
+  tables: {
+    tenants: [{ id: 'existing', slug: 'existing-shop', name: 'Synthetic existing shop',
+      opening_time: '09:00', closing_time: '20:00', commission_rules: { rules, resets_daily: true },
+      is_active: true }],
+    profiles: [{ id: 'existing-profile', tenant_id: 'existing', user_id: 'existing-user',
+      role: 'owner', works_as_barber: false, earning_mode: 'tenant_rules' }],
+    services_catalog: [{ id: 'existing-service', tenant_id: 'existing', name: 'Corte', base_price: 10000, category: 'servicio' }],
+    service_logs: [{ id: 'existing-log', tenant_id: 'existing', barber_earning: 5000, owner_earning: 5000 }],
+    shifts: [{ id: 'existing-shift', tenant_id: 'existing', status: 'open' }],
+    product_sales: [{ id: 'existing-product-sale', tenant_id: 'existing', price: 3000 }],
+  },
+  authUsers: { 'existing-user': { id: 'existing-user', email: 'existing@example.invalid' } },
+  users: {}
+}
+const setup = {
+  version: 1, opening_time: '10:00', closing_time: '19:30', owner_mode: 'manager',
+  services: [{ name: ' Corte nuevo ', base_price: 12345.50, duration_min: 30 }],
+  commission_rules: { rules, resets_daily: true }
+}
+const request = { barberia_name: 'New synthetic shop', slug: 'new-shop',
+  owner_name: 'Synthetic owner', owner_email: 'new@example.invalid', owner_password: 'test-only-password',
+  contact_phone: '0000000000', setup }
+const call = body => handler({ httpMethod: 'POST', body: JSON.stringify(body) })
+const unchanged = () => {
+  for (const [table, rows] of Object.entries(seed.tables)) {
+    assert.deepEqual(db.tables[table].filter(r => r.id === 'existing' || r.tenant_id === 'existing'), rows, table)
+  }
+  assert.deepEqual(db.authUsers['existing-user'], seed.authUsers['existing-user'])
+}
+const noWrites = () => {
+  assert.deepEqual(db.tables, seed.tables)
+  assert.deepEqual(db.authUsers, seed.authUsers)
+}
+let count = 0
+const run = async (name, fn) => {
+  resetDb(seed)
+  await fn()
+  unchanged()
+  count++
+  console.log('  ✓',name)
+}
+const success = async (newSetup) => {
+  const response = await call({ ...request, setup: newSetup })
+  assert.equal(response.statusCode, 200, response.body)
+  const id = JSON.parse(response.body).tenant_id
+  const tenant = db.tables.tenants.find(r => r.id === id)
+  const profile = db.tables.profiles.find(r => r.tenant_id === id)
+  const catalog = db.tables.services_catalog.filter(r => r.tenant_id === id)
+  assert.ok(tenant && profile)
+  assert.equal(profile.role, 'owner')
+  assert.equal(db.authUsers[profile.user_id].email, request.owner_email)
+  assert.equal(db.tables.service_logs.length, seed.tables.service_logs.length)
+  assert.equal(db.tables.shifts.length, seed.tables.shifts.length)
+  assert.equal(db.tables.product_sales.length, seed.tables.product_sales.length)
+  return { tenant, profile, catalog }
+}
+await run('Stepped rules, opening times and actual catalog saved only for new tenant', async () => {
+  const {tenant,profile,catalog} = await success(setup)
+  assert.deepEqual(tenant.commission_rules, setup.commission_rules)
+  assert.equal(tenant.opening_time, '10:00')
+  assert.equal(tenant.closing_time, '19:30')
+  assert.equal(profile.works_as_barber, false)
+  assert.equal(profile.earning_mode, 'tenant_rules')
+  assert.equal(catalog.length, 1)
+  assert.equal(catalog[0].name, 'Corte nuevo')
+  assert.equal(catalog[0].base_price, 12345.5)
+  assert.equal(catalog[0].duration_min, 30)
+})
+await run('Fixed percentage, owner working under general rules', async () => {
+  const fixed = { rules: [{ from_service: 1, to_service: null, barber_pct: 70, owner_pct: 30 }], resets_daily: true }
+  const { tenant,profile } = await success({ ...setup, owner_mode:'barber_rules', commission_rules: fixed })
+  assert.deepEqual(tenant.commission_rules, fixed)
+  assert.equal(profile.works_as_barber, true)
+  assert.equal(profile.earning_mode,'tenant_rules')
+})
+await run('Owner working and keeping own service revenue', async () => {
+  const {profile} = await success({ ...setup, owner_mode:'barber_owner100' })
+  assert.equal(profile.works_as_barber,true)
+  assert.equal(profile.earning_mode,'owner_100')
+})
+await run('Legacy request remains compatible', async () => {
+  const {tenant,profile,catalog} = await success(undefined)
+  assert.deepEqual(tenant.commission_rules, { rules: [
+    { from_service: 1, to_service: 1, barber_pct: 100, owner_pct: 0 },
+    { from_service: 2, to_service: null, barber_pct: 50, owner_pct: 50 }
+  ], resets_daily: true })
+  assert.equal(profile.works_as_barber,undefined) // DB default, as before.
+  assert.equal(catalog.length,4)
+})
+await run('Reject duplicate slug without any write', async () => {
+  assert.equal((await call({...request,slug:'existing-shop'})).statusCode,409)
+  noWrites()
+})
+await run('Reject duplicate email without altering existing user', async () => {
+  assert.equal((await call({...request,owner_email:'existing@example.invalid'})).statusCode,500)
+  noWrites()
+})
+for (const table of ['tenants','profiles','services_catalog']) {
+  await run('Rollback after failed insert: '+table, async () => {
+    db.failInsertOn=table
+    assert.equal((await call(request)).statusCode,500)
+    noWrites()
+  })
+}
+const invalid = {
+  'invalid version': {...setup,version:2},
+  'invalid opening': {...setup,opening_time:'24:00'},
+  'identical times': {...setup,closing_time:setup.opening_time},
+  'invalid owner mode': {...setup,owner_mode:'admin'},
+  'no services': {...setup,services:[]},
+  'zero price': {...setup,services:[{...setup.services[0],base_price:0}]},
+  'fractional cents': {...setup,services:[{...setup.services[0],base_price:1.001}]},
+  'string price': {...setup,services:[{...setup.services[0],base_price:'100'}]},
+  'zero duration': {...setup,services:[{...setup.services[0],duration_min:0}]},
+  'duplicate service': {...setup,services:[setup.services[0],{...setup.services[0],name:'corte NUEVO'}]},
+  'gap in tiers': {...setup,commission_rules:{rules:[rules[0],{...rules[1],from_service:5},rules[2]],resets_daily:true}},
+  'overlap in tiers': {...setup,commission_rules:{rules:[rules[0],{...rules[1],from_service:3},rules[2]],resets_daily:true}},
+  'invalid split': {...setup,commission_rules:{rules:[{...rules[0],barber_pct:40},...rules.slice(1)],resets_daily:true}},
+  'closed final tier': {...setup,commission_rules:{rules:[...rules.slice(0,2),{...rules[2],to_service:10}],resets_daily:true}},
+  'invalid reset': {...setup,commission_rules:{rules,resets_daily:false}},
+  'null configuration': null
+}
+for(const [name,newSetup] of Object.entries(invalid)) {
+  await run('Reject '+name+' before writes', async () => {
+    assert.equal(validateRegistrationSetup(newSetup).ok,false)
+    assert.equal((await call({...request,setup:newSetup})).statusCode,400)
+    noWrites()
+  })
+}
+await run('Ignore non-allowlisted fields; no cross-tenant injection', async () => {
+  const {tenant,profile,catalog} = await success({...setup, tenant_id:'existing', is_active:false,
+    services:[{...setup.services[0],tenant_id:'existing',category:'producto'}],
+    commission_rules:{...setup.commission_rules,unrecognized:'ignored'}})
+  assert.notEqual(tenant.id,'existing')
+  assert.equal(profile.tenant_id,tenant.id)
+  assert.equal(catalog[0].tenant_id,tenant.id)
+  assert.equal(catalog[0].category,undefined)
+  assert.equal(tenant.is_active,true)
+  assert.deepEqual(tenant.commission_rules,setup.commission_rules)
+})
+console.log('Guided registration: '+count+' scenarios passed')

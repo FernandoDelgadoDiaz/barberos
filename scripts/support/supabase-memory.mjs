@@ -1,5 +1,5 @@
-// In-memory stand-in for @supabase/supabase-js used by the log-service tests.
-// Supports only the query-builder surface log-service touches.
+// In-memory stand-in for @supabase/supabase-js used by the function handler tests.
+// Supports only the query-builder surface the tests exercise.
 import { randomUUID } from 'node:crypto'
 
 export const db = { tables: {}, users: {}, failInsertOn: null, authUsers: {}, passwordUpdates: [], rpcCalls: [], rpcResult: null }
@@ -40,7 +40,7 @@ class Query {
       return { data: null, error: null }
     }
     if (this.opts.head) return { data: null, count: matched.length, error: null }
-    if (this.single_) return matched.length === 1 ? { data: matched[0], error: null } : { data: null, error: { message: 'not single' } }
+    if (this.single_) return matched.length === 1 ? { data: matched[0], error: null } : { data: null, error: { message: 'not single', code: 'PGRST116' } }
     if (this.maybe) return { data: matched[0] ?? null, error: null }
     return { data: matched, count: matched.length, error: null }
   }
@@ -57,6 +57,18 @@ export function createClient() {
     auth: {
       getUser: async token => db.users[token] ? { data: { user: db.users[token] }, error: null } : { data: { user: null }, error: { message: 'bad token' } },
       admin: {
+        createUser: async attrs => {
+          if (Object.values(db.authUsers).some(u => u.email === attrs.email)) {
+            return { data: { user: null }, error: { message: 'email exists' } }
+          }
+          const id = randomUUID()
+          db.authUsers[id] = { id, email: attrs.email, user_metadata: structuredClone(attrs.user_metadata) }
+          return { data: { user: db.authUsers[id] }, error: null }
+        },
+        deleteUser: async id => {
+          delete db.authUsers[id]
+          return { data: {}, error: null }
+        },
         updateUserById: async (id, attrs) => {
           const u = db.authUsers[id]
           if (!u) return { data: { user: null }, error: { message: 'user not found' } }
@@ -67,3 +79,4 @@ export function createClient() {
     },
   }
 }
+

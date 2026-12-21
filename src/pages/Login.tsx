@@ -4,6 +4,7 @@ import { homePathFor, useAuth } from '../hooks/useAuth'
 import { AppSplash } from '../components/AppSplash'
 import { useTenantStore } from '../stores/tenantStore'
 import { supabase } from '../config/supabase'
+import { ownerSetupPath } from '../utils/ownerSetup'
 
 export function Login() {
   const [email, setEmail] = useState('')
@@ -12,7 +13,7 @@ export function Login() {
   const [error, setError] = useState<string | null>(null)
   const [tenantName, setTenantName] = useState<string | null>(null)
   const { signIn } = useAuth()
-  const { profile, authStatus, authError } = useTenantStore()
+  const { profile, tenant, authStatus, authError } = useTenantStore()
   const navigate = useNavigate()
   const [searchParams] = useSearchParams()
 
@@ -29,9 +30,15 @@ export function Login() {
     }
   }, [searchParams])
 
+  const setupRequested = searchParams.get('setup') === '1'
+  const requestedSlug = searchParams.get('tenant')
   useEffect(() => {
-    if (profile) navigate(homePathFor(profile), { replace: true })
-  }, [profile, navigate])
+    if (!profile) return
+    // Only the explicit registration-success link can request onboarding.
+    // Wait for the matching tenant; ordinary logins keep their original route.
+    if (setupRequested && authStatus !== 'ready') return
+    navigate(ownerSetupPath(profile, tenant, requestedSlug, setupRequested) ?? homePathFor(profile), { replace: true })
+  }, [profile, tenant, authStatus, requestedSlug, setupRequested, navigate])
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault()
@@ -166,3 +173,4 @@ export function Login() {
     </div>
   )
 }
+

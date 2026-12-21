@@ -1,458 +1,324 @@
-import { useState, useEffect } from 'react'
+import { useEffect, useState } from 'react'
+import type { FormEvent } from 'react'
 import { useNavigate } from 'react-router-dom'
+import { validateRegistrationSetup } from '../utils/registrationSetup.ts'
+import type { OwnerMode, RegistrationSetup } from '../utils/registrationSetup.ts'
+import './register-setup.css'
 
-type Step = 'barberia' | 'owner'
+type DraftService = { name: string; price: string; duration: string }
+type DraftTier = { end: string; barber: string }
+type Draft = {
+  step: number
+  name: string
+  slug: string
+  opening: string
+  closing: string
+  mode: OwnerMode | ''
+  services: DraftService[]
+  tiers: DraftTier[]
+  confirmed: boolean
+}
+const draftKey = 'barberos-registration-setup-v1'
+const steps = ['Tu barbería', 'Servicios', 'Comisiones', 'Tu cuenta']
+const emptyDraft = (): Draft => ({
+  step: 0, name: '', slug: '', opening: '09:00', closing: '21:00', mode: '',
+  services: [{ name: 'Corte', price: '', duration: '30' }],
+  tiers: [{ end: '', barber: '50' }], confirmed: false
+})
+
+function readDraft(): Draft {
+  const initial = emptyDraft()
+  try {
+    const saved = JSON.parse(sessionStorage.getItem(draftKey) ?? 'null') as Partial<Draft> | null
+    if (!saved || typeof saved !== 'object') return initial
+    const strings = (keys: string[], item: unknown): boolean =>
+      typeof item === 'object' && item !== null && keys.every(key =>
+        typeof (item as Record<string, unknown>)[key] === 'string')
+    const services = Array.isArray(saved.services) && saved.services.length >= 1 && saved.services.length <= 50 &&
+      saved.services.every(item => strings(['name', 'price', 'duration'], item))
+      ? saved.services : initial.services
+    const tiers = Array.isArray(saved.tiers) && saved.tiers.length >= 1 && saved.tiers.length <= 20 &&
+      saved.tiers.every(item => strings(['end', 'barber'], item))
+      ? saved.tiers : initial.tiers
+    return {
+      step: 0, // Review the restored draft before adding account credentials again.
+      name: typeof saved.name === 'string' ? saved.name : '',
+      slug: typeof saved.slug === 'string' ? saved.slug : '',
+      opening: typeof saved.opening === 'string' ? saved.opening : initial.opening,
+      closing: typeof saved.closing === 'string' ? saved.closing : initial.closing,
+      mode: saved.mode === 'manager' || saved.mode === 'barber_rules' || saved.mode === 'barber_owner100' ? saved.mode : '',
+      services, tiers, confirmed: false
+    }
+  } catch {
+    return initial
+  }
+}
+
+function setupFromDraft(draft: Draft): RegistrationSetup {
+  let start = 1
+  const rules = draft.tiers.map((tier, index) => {
+    const end = index === draft.tiers.length - 1 ? null : Number(tier.end)
+    const barber = tier.barber.trim() === '' ? NaN : Number(tier.barber)
+    const result = { from_service: start, to_service: end, barber_pct: barber, owner_pct: 100 - barber }
+    if (end !== null) start = end + 1
+    return result
+  })
+  return {
+    version: 1, opening_time: draft.opening, closing_time: draft.closing,
+    owner_mode: draft.mode as OwnerMode,
+    services: draft.services.map(s => ({
+      name: s.name, base_price: s.price.trim() === '' ? NaN : Number(s.price),
+      duration_min: s.duration.trim() === '' ? NaN : Number(s.duration)
+    })),
+    commission_rules: { rules, resets_daily: true }
+  }
+}
+
+function businessError(draft: Draft): string | null {
+  if (!draft.name.trim()) return 'Ingresá el nombre de tu barbería.'
+  if (!/^[a-z0-9]+(?:-[a-z0-9]+)*$/.test(draft.slug)) return 'Revisá el enlace: solo letras, números y guiones entre palabras.'
+  if (!/^([01]\d|2[0-3]):[0-5]\d$/.test(draft.opening) ||
+      !/^([01]\d|2[0-3]):[0-5]\d$/.test(draft.closing) || draft.opening === draft.closing)
+    return 'Elegí horarios de apertura y cierre distintos.'
+  if (!draft.mode) return 'Indicá si también vas a trabajar como barbero.'
+  return null
+}
+
+const money = (number: number) => new Intl.NumberFormat('es-AR', { style: 'currency', currency: 'ARS', maximumFractionDigits: 2 }).format(number)
 
 export function Register() {
   const navigate = useNavigate()
-  const [step, setStep] = useState<Step>('barberia')
-  const [isLoading, setIsLoading] = useState(false)
-  const [error, setError] = useState<string | null>(null)
-  const [success, setSuccess] = useState(false)
-
-  // Step 1: Barbería
-  const [barberiaName, setBarberiaName] = useState('')
-  const [slug, setSlug] = useState('')
-
-  // Step 2: Owner
+  const [draft, setDraft] = useState(readDraft)
   const [ownerName, setOwnerName] = useState('')
   const [contactPhone, setContactPhone] = useState('')
   const [ownerEmail, setOwnerEmail] = useState('')
   const [ownerPassword, setOwnerPassword] = useState('')
-  const [ownerPasswordConfirm, setOwnerPasswordConfirm] = useState('')
+  const [confirmPassword, setConfirmPassword] = useState('')
   const [acceptTerms, setAcceptTerms] = useState(false)
+  const [error, setError] = useState<string | null>(null)
+  const [busy, setBusy] = useState(false)
+  const [success, setSuccess] = useState(false)
 
-  // Auto-generate slug from barberiaName
   useEffect(() => {
-    if (barberiaName.trim()) {
-      const generated = barberiaName
-        .toLowerCase()
-        .replace(/[^a-z0-9]+/g, '-')
-        .replace(/^-|-$/g, '')
-      setSlug(generated)
-    }
-  }, [barberiaName])
+    try {
+      if (success) sessionStorage.removeItem(draftKey)
+      else sessionStorage.setItem(draftKey, JSON.stringify(draft))
+    } catch { /* Storage may be disabled. Registration still works. */ }
+  }, [draft, success])
 
-  const validateStep1 = (): boolean => {
-    if (!barberiaName.trim()) {
-      setError('Ingresá el nombre de tu barbería')
-      return false
-    }
-    if (!slug.trim()) {
-      setError('El slug no puede estar vacío')
-      return false
-    }
-    const slugRegex = /^[a-z0-9-]+$/
-    if (!slugRegex.test(slug)) {
-      setError('El slug solo puede contener letras minúsculas, números y guiones')
-      return false
-    }
-    return true
-  }
-
-  const validateStep2 = (): boolean => {
-    if (!ownerName.trim()) {
-      setError('Ingresá tu nombre completo')
-      return false
-    }
-    if (!contactPhone.trim() || contactPhone.trim().length < 8) {
-      setError('Ingresá tu teléfono de contacto (mínimo 8 caracteres)')
-      return false
-    }
-    if (!ownerEmail.trim()) {
-      setError('Ingresá tu email')
-      return false
-    }
-    const emailRegex = /^[^\s@]+@[^\s@]+\.[^\s@]+$/
-    if (!emailRegex.test(ownerEmail)) {
-      setError('Email inválido')
-      return false
-    }
-    if (ownerPassword.length < 8) {
-      setError('La contraseña debe tener al menos 8 caracteres')
-      return false
-    }
-    if (ownerPassword !== ownerPasswordConfirm) {
-      setError('Las contraseñas no coinciden')
-      return false
-    }
-    if (!acceptTerms) {
-      setError('Debés aceptar los términos de uso')
-      return false
-    }
-    return true
-  }
-
-  const handleNextStep = () => {
+  const patch = (value: Partial<Draft>) => {
     setError(null)
-    if (validateStep1()) {
-      setStep('owner')
+    setDraft(current => ({ ...current, ...value }))
+  }
+  const updateService = (index: number, value: Partial<DraftService>) =>
+    patch({ services: draft.services.map((item, i) => i === index ? { ...item, ...value } : item), confirmed: false })
+  const updateTier = (index: number, value: Partial<DraftTier>) =>
+    patch({ tiers: draft.tiers.map((item, i) => i === index ? { ...item, ...value } : item), confirmed: false })
+  const addTier = () => {
+    if (draft.tiers.length >= 20) return
+    const previousEnd = draft.tiers.length === 1 ? 0 : Number(draft.tiers[draft.tiers.length - 2].end)
+    const nextEnd = Number.isInteger(previousEnd) && previousEnd >= 0 && previousEnd < 9999 ? previousEnd + 1 : 1
+    patch({
+      tiers: [...draft.tiers.slice(0, -1), { ...draft.tiers[draft.tiers.length - 1], end: String(nextEnd) }, { end: '', barber: '50' }],
+      confirmed: false
+    })
+  }
+  const removeTier = (index: number) => {
+    const rows = draft.tiers.filter((_, i) => i !== index)
+    patch({ tiers: rows.map((row, i) => i === rows.length - 1 ? { ...row, end: '' } : row), confirmed: false })
+  }
+
+  const next = () => {
+    const firstError = businessError(draft)
+    if (firstError) { setError(firstError); return }
+    if (draft.step === 1) {
+      // Validate only the service fields at this step, independently of unfinished rules.
+      const result = validateRegistrationSetup({ ...setupFromDraft(draft), commission_rules: {
+        resets_daily: true, rules: [{ from_service: 1, to_service: null, barber_pct: 50, owner_pct: 50 }] } })
+      if (!result.ok) { setError(result.error); return }
     }
+    if (draft.step === 2) {
+      const result = validateRegistrationSetup(setupFromDraft(draft))
+      if (!result.ok) { setError(result.error); return }
+      if (!draft.confirmed) { setError('Confirmá que revisaste los precios y el reparto de comisiones.'); return }
+    }
+    patch({ step: Math.min(3, draft.step + 1) })
   }
 
-  const handlePrevStep = () => {
-    setError(null)
-    setStep('barberia')
-  }
-
-  const handleSubmit = async (e: React.FormEvent) => {
-    e.preventDefault()
-    setError(null)
-
-    if (!validateStep1() || !validateStep2()) {
+  const submit = async (event: FormEvent<HTMLFormElement>) => {
+    event.preventDefault()
+    if (busy) return
+    if (draft.step !== 3) { next(); return }
+    const firstError = businessError(draft)
+    if (firstError) { patch({ step: 0 }); setError(firstError); return }
+    const result = validateRegistrationSetup(setupFromDraft(draft))
+    if (!result.ok || !draft.confirmed) {
+      patch({ step: 1 })
+      setError(result.ok ? 'Revisá y confirmá las comisiones.' : result.error)
       return
     }
-
-    setIsLoading(true)
-
+    if (!ownerName.trim() || contactPhone.trim().length < 8 || !/^\S+@\S+\.\S+$/.test(ownerEmail.trim())) {
+      setError('Completá tu nombre, teléfono y correo electrónico válidos.'); return
+    }
+    if (ownerPassword.length < 8 || ownerPassword !== confirmPassword) {
+      setError('Las contraseñas deben coincidir y tener al menos 8 caracteres.'); return
+    }
+    if (!acceptTerms) { setError('Debés aceptar los términos de uso.'); return }
+    setError(null)
+    setBusy(true)
     try {
       const response = await fetch('/.netlify/functions/create-tenant', {
-        method: 'POST',
-        headers: {
-          'Content-Type': 'application/json',
-        },
+        method: 'POST', headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
-          barberia_name: barberiaName,
-          slug,
-          owner_name: ownerName,
-          owner_email: ownerEmail,
-          owner_password: ownerPassword,
-          contact_phone: contactPhone,
-        }),
+          barberia_name: draft.name.trim(), slug: draft.slug, owner_name: ownerName.trim(),
+          owner_email: ownerEmail.trim(), owner_password: ownerPassword, contact_phone: contactPhone.trim(),
+          setup: result.value
+        })
       })
-
-      const data = await response.json()
-
-      if (!response.ok) {
-        throw new Error(data.error || 'Error al crear la barbería')
+      const data = await response.json() as { error?: string; success?: boolean }
+      if (!response.ok || data.success !== true) {
+        if (response.status === 409) { patch({ step: 0 }); throw new Error('Ese enlace ya está en uso. Elegí otro.') }
+        throw new Error(data.error || 'No pudimos crear tu barbería. Probá de nuevo.')
       }
-
+      setOwnerPassword('')
+      setConfirmPassword('')
       setSuccess(true)
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Error desconocido')
+      setError(err instanceof Error ? err.message : 'Ocurrió un error. Probá nuevamente.')
     } finally {
-      setIsLoading(false)
+      setBusy(false)
     }
   }
 
-  if (success) {
-    return (
-      <div style={{ minHeight: '100vh', display: 'flex', alignItems: 'center', justifyContent: 'center', background: '#F4F5F7', padding: '20px' }}>
-        <div style={{ width: 'min(90vw, 500px)', maxWidth: '500px' }}>
-          <div style={{ background: '#fff', border: '0.5px solid #e0e0e0', borderRadius: '12px', boxShadow: '0 4px 24px rgba(0,0,0,0.06)', padding: '40px', textAlign: 'center' }}>
-            <div style={{ marginBottom: '32px' }}>
-              <div style={{ display: 'flex', justifyContent: 'center', marginBottom: '24px' }}>
-                <span style={{ fontFamily: 'Syne, sans-serif', fontWeight: 700, fontSize: '20px', color: '#1E2A3A' }}>
-                  Aliada Barberías
-                </span>
-              </div>
-              <h1 style={{ fontSize: '32px', fontFamily: 'Syne, sans-serif', fontWeight: 700, color: '#1E2A3A', marginBottom: '16px' }}>
-                ¡Tu barbería está lista!
-              </h1>
-              <p style={{ color: '#aaa', fontSize: '18px', marginBottom: '32px' }}>
-                Ya podés comenzar a gestionar tu negocio.
-              </p>
-            </div>
-
-            <div style={{ background: '#f8f8f8', border: '0.5px solid #e0e0e0', borderRadius: '12px', padding: '24px', marginBottom: '32px', textAlign: 'left' }}>
-              <div style={{ marginBottom: '20px' }}>
-                <div style={{ fontSize: '14px', color: '#aaa', marginBottom: '4px' }}>Ingresá con:</div>
-                <div style={{ fontSize: '18px', fontWeight: 600, color: '#1E2A3A' }}>{ownerEmail}</div>
-              </div>
-              <div>
-                <div style={{ fontSize: '14px', color: '#aaa', marginBottom: '4px' }}>Tu URL personalizada:</div>
-                <div style={{ fontSize: '16px', color: '#1a1a2e' }}>
-                  {window.location.origin}/login?tenant={slug}
-                </div>
-              </div>
-            </div>
-
-            <div style={{ display: 'flex', flexDirection: 'column', gap: '16px' }}>
-              <button
-                onClick={() => navigate(`/login?tenant=${slug}`)}
-                style={{ width: '100%', padding: '16px', background: '#1E2A3A', color: '#fff', fontFamily: 'Syne, sans-serif', fontWeight: 700, fontSize: '16px', borderRadius: '8px', border: 'none', cursor: 'pointer', transition: 'all 0.2s', height: '52px' }}
-              >
-                Ir al login →
-              </button>
-              <button
-                onClick={() => navigate('/')}
-                style={{ width: '100%', padding: '16px', background: 'transparent', color: '#aaa', fontFamily: 'Syne, sans-serif', fontWeight: 600, fontSize: '14px', borderRadius: '8px', border: '0.5px solid #e0e0e0', cursor: 'pointer', transition: 'all 0.2s', height: '44px' }}
-              >
-                Volver al inicio
-              </button>
-            </div>
-          </div>
-
-          <div style={{ marginTop: '24px', textAlign: 'center' }}>
-            <p style={{ color: '#aaa', fontSize: '14px' }}>
-              © {new Date().getFullYear()} Aliada Barberías • Sistema de gestión profesional
-            </p>
-          </div>
+  if (success) return (
+    <main className="reg-setup">
+      <article className="reg-shell">
+        <div className="reg-brand"><img className="reg-logo" src="/barberos-brand.jpg" alt="" /> Barberos</div>
+        <div className="reg-done" aria-hidden="true">✓</div>
+        <h1>¡Tu barbería está lista!</h1>
+        <p className="reg-intro">Tus horarios, precios y comisiones ya están configurados.</p>
+        <div className="reg-info">
+          <strong>Ingresá con {ownerEmail}</strong>
+          <p>Tu enlace de acceso es:</p>
+          <a href={'/login?tenant=' + draft.slug}>{window.location.origin}/login?tenant={draft.slug}</a>
         </div>
-      </div>
-    )
-  }
+        <h2>Ahora, empezá a trabajar</h2>
+        <ol className="reg-guide">
+          <li>{draft.mode === 'manager' ? 'Entrá a Barberos y agregá a tu equipo desde la sección Barberos. Cada integrante tendrá su propio acceso.' : 'Entrá a tu panel y, desde las opciones de la cuenta, seleccioná “Ir a mi panel de barbero”. Si tenés equipo, agregalo en Barberos.'}</li>
+          <li>Compartí con cada integrante el enlace de acceso a la barbería y sus credenciales por un medio privado.</li>
+          <li>Para trabajar, el barbero inicia su turno, elige “Registrar cliente”, selecciona los servicios y confirma el medio de pago. Cargá únicamente atenciones reales.</li>
+          <li>Consultá los resultados en el Panel en vivo y las comisiones en el historial.</li>
+        </ol>
+        <button type="button" className="reg-primary" onClick={() => navigate('/login?tenant=' + encodeURIComponent(draft.slug) + '&setup=1')}>Ingresar y empezar</button>
+      </article>
+    </main>
+  )
 
+  const title = ['Presentá tu barbería', '¿Qué servicios ofrecés?', '¿Cómo repartís las comisiones?', 'Creá tu cuenta'][draft.step]
+  let tierStart = 1
   return (
-    <div style={{ minHeight: '100vh', display: 'flex', alignItems: 'center', justifyContent: 'center', background: '#F4F5F7', padding: '20px' }}>
-      <div style={{ width: 'min(90vw, 500px)', maxWidth: '500px' }}>
-        <div style={{ background: '#fff', border: '0.5px solid #e0e0e0', borderRadius: '12px', boxShadow: '0 4px 24px rgba(0,0,0,0.06)', padding: '40px' }}>
-          <div style={{ marginBottom: '32px', textAlign: 'center' }}>
-            <div style={{ display: 'flex', justifyContent: 'center', marginBottom: '24px' }}>
-              <span style={{ fontFamily: 'Syne, sans-serif', fontWeight: 700, fontSize: '20px', color: '#1E2A3A' }}>
-                Aliada Barberías
-              </span>
+    <main className="reg-setup">
+      <article className="reg-shell">
+        <header className="reg-header">
+          <div className="reg-brand"><img className="reg-logo" src="/barberos-brand.jpg" alt="" /> Barberos</div>
+          <div className="reg-progress-label">Paso {draft.step + 1} de 4</div>
+        </header>
+        <nav aria-label="Progreso de registro" className="reg-progress">
+          {steps.map((label, index) => <div key={label} aria-current={index === draft.step ? 'step' : undefined} className={index <= draft.step ? 'reg-reached' : ''}>
+            <span /><small>{label}</small>
+          </div>)}
+        </nav>
+        <h1>{title}</h1>
+        <p className="reg-intro">{[
+          'Prepará el negocio a tu manera, antes de crear tu cuenta.',
+          'Ingresá tus precios reales. Podrás editarlos después.',
+          'Definí un porcentaje fijo o distintos tramos por cliente atendido.',
+          'Revisá tu configuración y completá el alta.'
+        ][draft.step]}</p>
+        <form onSubmit={submit} noValidate>
+          {draft.step === 0 && <div className="reg-fields">
+            <label>Nombre de tu barbería<input value={draft.name} maxLength={80} required onChange={e => {
+              const name = e.target.value
+              const slug = name.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '')
+              patch({ name, slug })
+            }} placeholder="Ej. Barbería Central" /></label>
+            <label>Enlace propio<input value={draft.slug} onChange={e => patch({ slug: e.target.value.toLowerCase() })} maxLength={80} required placeholder="barberia-central" /></label>
+            <div className="reg-hint">Tu equipo usará este enlace para ingresar.</div>
+            <div className="reg-two">
+              <label>Apertura<input type="time" value={draft.opening} onChange={e => patch({ opening: e.target.value })} required /></label>
+              <label>Cierre<input type="time" value={draft.closing} onChange={e => patch({ closing: e.target.value })} required /></label>
             </div>
-            <h1 style={{ fontSize: '28px', fontFamily: 'Syne, sans-serif', fontWeight: 700, color: '#1E2A3A', marginBottom: '8px' }}>
-              Registrá tu barbería
-            </h1>
-            <p style={{ color: '#aaa' }}>Empezá gratis hoy</p>
-          </div>
-
-          {/* Step indicator */}
-          <div style={{ display: 'flex', justifyContent: 'center', gap: '12px', marginBottom: '32px' }}>
-            <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
-              <div style={{ width: '24px', height: '24px', borderRadius: '9999px', background: step === 'barberia' ? '#1E2A3A' : '#e0e0e0', color: step === 'barberia' ? '#fff' : '#aaa', display: 'flex', alignItems: 'center', justifyContent: 'center', fontSize: '12px', fontWeight: 700 }}>
-                1
+            <fieldset><legend>¿Cómo trabajás?</legend>
+              {([
+                ['manager', 'Solo administro', 'Otros barberos realizan los servicios.'],
+                ['barber_rules', 'También corto cabello', 'Mis servicios usan las reglas generales.'],
+                ['barber_owner100', 'También soy barbero y conservo mis servicios', 'El 100% de mis propios servicios queda para mí.']
+              ] as const).map(([value, name, hint]) => <label className="reg-choice" key={value}>
+                <input type="radio" name="owner_mode" checked={draft.mode === value} onChange={() => patch({ mode: value })} />
+                <span><strong>{name}</strong><small>{hint}</small></span>
+              </label>)}
+            </fieldset>
+          </div>}
+          {draft.step === 1 && <div className="reg-fields">
+            {draft.services.map((s, i) => <section className="reg-item" key={i}>
+              <div className="reg-item-heading"><strong>Servicio {i+1}</strong>{draft.services.length > 1 && <button type="button" className="reg-text-button" onClick={() => patch({ services: draft.services.filter((_, index) => index !== i), confirmed: false })}>Quitar</button>}</div>
+              <label>Nombre<input value={s.name} onChange={e => updateService(i, { name: e.target.value })} maxLength={80} required /></label>
+              <div className="reg-two">
+                <label>Precio en pesos ($)<input type="number" min="0.01" step="0.01" inputMode="decimal" placeholder="Ej. 12000" value={s.price} onChange={e => updateService(i, { price: e.target.value })} required /></label>
+                <label>Duración (min)<input type="number" min="1" max="720" inputMode="numeric" value={s.duration} onChange={e => updateService(i, { duration: e.target.value })} required /></label>
               </div>
-              <span style={{ color: step === 'barberia' ? '#1E2A3A' : '#aaa', fontSize: '14px' }}>Tu barbería</span>
+            </section>)}
+            <button type="button" className="reg-outline" disabled={draft.services.length >= 50} onClick={() => patch({ services: [...draft.services, { name: '', price: '', duration: '30' }], confirmed: false })}>+ Agregar servicio</button>
+            <p className="reg-hint">Las bebidas, ceras y otros productos se cargan después desde tu panel; no cambian el tramo de comisión.</p>
+          </div>}
+          {draft.step === 2 && <div className="reg-fields">
+            <p className="reg-info">La comisión se aplica a cada visita con servicios, no a la cantidad de servicios del mismo cliente. Las ventas de solo productos no avanzan el tramo. El conteo sigue el turno de trabajo.</p>
+            {draft.tiers.map((tier, i) => {
+              const from = tierStart
+              const last = i === draft.tiers.length - 1
+              if (!last) tierStart = Number(tier.end) + 1
+              const percentage = tier.barber.trim() ? Number(tier.barber) : NaN
+              return <section key={i} className="reg-item">
+                <div className="reg-item-heading"><strong>Desde el cliente {Number.isInteger(from) && from > 0 ? from : '—'}</strong>{draft.tiers.length > 1 && <button className="reg-text-button" type="button" onClick={() => removeTier(i)}>Quitar</button>}</div>
+                {!last ? <label>Hasta el cliente<input type="number" min={from > 0 ? from : 1} max="9999" inputMode="numeric" value={tier.end} onChange={e => updateTier(i, { end: e.target.value })} required /></label> : <small>En adelante, sin límite</small>}
+                <div className="reg-two">
+                  <label>Barbero (%)<input type="number" min="0" max="100" inputMode="numeric" value={tier.barber} onChange={e => updateTier(i, { barber: e.target.value })} required /></label>
+                  <label>Dueño (%)<output className="reg-output">{Number.isInteger(percentage) && percentage >= 0 && percentage <= 100 ? 100 - percentage : '—'}</output></label>
+                </div>
+                {Number.isInteger(percentage) && percentage >= 0 && percentage <= 100 && <div className="reg-split" aria-hidden="true"><span style={{ width: percentage + '%' }} /></div>}
+              </section>
+            })}
+            <button className="reg-outline" type="button" disabled={draft.tiers.length >= 20} onClick={addTier}>+ Agregar tramo</button>
+            {draft.tiers.length > 1 && <button className="reg-text-button" type="button" onClick={() => patch({ tiers: [{ end: '', barber: draft.tiers[0].barber }], confirmed: false })}>Usar un porcentaje fijo</button>}
+            <label className="reg-check"><input type="checkbox" checked={draft.confirmed} onChange={e => patch({ confirmed: e.target.checked })} /> <span>Confirmo que los precios y las comisiones coinciden con mi negocio.</span></label>
+          </div>}
+          {draft.step === 3 && <div className="reg-fields">
+            <div className="reg-info">
+              <strong>{draft.name}</strong>
+              <p>{draft.opening} a {draft.closing} · {draft.services.length} servicio(s) · {draft.tiers.length} tramo(s)</p>
+              <ul>{draft.services.map((s,i) => <li key={i}>{s.name}: {money(Number(s.price))}</li>)}</ul>
+              <p><strong>Tu función:</strong> {draft.mode === 'manager' ? 'Solo administración' : draft.mode === 'barber_rules' ? 'Barbero con reglas generales' : 'Barbero: 100% de sus propios servicios'}</p>
+              <p><strong>Comisiones:</strong></p>
+              <ul>{setupFromDraft(draft).commission_rules.rules.map(rule => <li key={rule.from_service}>Cliente {rule.from_service}{rule.to_service === null ? ' en adelante' : rule.to_service === rule.from_service ? '' : ' a ' + rule.to_service}: {rule.barber_pct}% barbero / {rule.owner_pct}% dueño</li>)}</ul>
+              <p>Los cambios se guardan al crear la barbería. No se registra ninguna venta de ejemplo.</p>
+              <button type="button" className="reg-text-button" disabled={busy} onClick={() => patch({ step: 1 })}>Revisar precios y comisiones</button>
             </div>
-            <div style={{ width: '40px', height: '1px', background: '#e0e0e0', alignSelf: 'center' }} />
-            <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
-              <div style={{ width: '24px', height: '24px', borderRadius: '9999px', background: step === 'owner' ? '#1E2A3A' : '#e0e0e0', color: step === 'owner' ? '#fff' : '#aaa', display: 'flex', alignItems: 'center', justifyContent: 'center', fontSize: '12px', fontWeight: 700 }}>
-                2
-              </div>
-              <span style={{ color: step === 'owner' ? '#1E2A3A' : '#aaa', fontSize: '14px' }}>Tu cuenta</span>
-            </div>
+            <label>Tu nombre completo<input value={ownerName} onChange={e => setOwnerName(e.target.value)} autoComplete="name" required disabled={busy} /></label>
+            <label>Teléfono de contacto<input type="tel" autoComplete="tel" value={contactPhone} onChange={e => setContactPhone(e.target.value)} required disabled={busy} /></label>
+            <label>Correo electrónico<input type="email" value={ownerEmail} onChange={e => setOwnerEmail(e.target.value)} autoComplete="email" required disabled={busy} /></label>
+            <label>Contraseña (mínimo 8 caracteres)<input type="password" value={ownerPassword} onChange={e => setOwnerPassword(e.target.value)} autoComplete="new-password" minLength={8} required disabled={busy} /></label>
+            <label>Confirmar contraseña<input type="password" value={confirmPassword} onChange={e => setConfirmPassword(e.target.value)} autoComplete="new-password" minLength={8} required disabled={busy} /></label>
+            <label className="reg-check"><input type="checkbox" checked={acceptTerms} onChange={e => setAcceptTerms(e.target.checked)} disabled={busy} /><span>Acepto los términos de uso y la política de privacidad.</span></label>
+          </div>}
+          {error && <p className="reg-error" role="alert">{error}</p>}
+          <div className="reg-actions">
+            <button className="reg-primary" type="submit" disabled={busy}>{draft.step === 3 ? busy ? 'Creando tu barbería…' : 'Crear mi barbería' : 'Continuar'}</button>
+            {draft.step > 0 && <button type="button" className="reg-outline" onClick={() => patch({ step: draft.step - 1 })} disabled={busy}>Atrás</button>}
           </div>
-
-          <form onSubmit={handleSubmit}>
-            {/* Step 1: Barbería */}
-            {step === 'barberia' && (
-              <div style={{ display: 'flex', flexDirection: 'column', gap: '24px' }}>
-                <div>
-                  <label htmlFor="barberiaName" style={{ display: 'block', fontSize: '14px', fontWeight: 500, color: '#aaa', marginBottom: '12px' }}>
-                    Nombre de la barbería *
-                  </label>
-                  <input
-                    id="barberiaName"
-                    type="text"
-                    value={barberiaName}
-                    onChange={(e) => setBarberiaName(e.target.value)}
-                    style={{ width: '100%', padding: '14px 16px', background: '#f8f8f8', border: '0.5px solid #e0e0e0', borderRadius: '8px', color: '#1a1a2e', fontSize: '16px', outline: 'none', transition: 'all 0.2s', height: '48px' }}
-                    placeholder="Ej: Barbería Elegante"
-                    required
-                    disabled={isLoading}
-                    onFocus={(e) => e.target.style.borderColor = '#1E2A3A'}
-                    onBlur={(e) => e.target.style.borderColor = '#e0e0e0'}
-                  />
-                </div>
-
-                <div>
-                  <label htmlFor="slug" style={{ display: 'block', fontSize: '14px', fontWeight: 500, color: '#aaa', marginBottom: '12px' }}>
-                    Slug / URL *
-                  </label>
-                  <input
-                    id="slug"
-                    type="text"
-                    value={slug}
-                    onChange={(e) => setSlug(e.target.value)}
-                    style={{ width: '100%', padding: '14px 16px', background: '#f8f8f8', border: '0.5px solid #e0e0e0', borderRadius: '8px', color: '#1a1a2e', fontSize: '16px', outline: 'none', transition: 'all 0.2s', height: '48px' }}
-                    placeholder="barberia-elegante"
-                    required
-                    disabled={isLoading}
-                    onFocus={(e) => e.target.style.borderColor = '#1E2A3A'}
-                    onBlur={(e) => e.target.style.borderColor = '#e0e0e0'}
-                  />
-                  <div style={{ marginTop: '8px', fontSize: '12px', color: '#aaa' }}>
-                    Solo letras minúsculas, números y guiones. Tu URL será:{' '}
-                    <span style={{ color: '#1E2A3A' }}>{window.location.origin}/login?tenant={slug || 'tu-slug'}</span>
-                  </div>
-                </div>
-
-                {error && (
-                  <div style={{ padding: '16px', background: '#fff5f5', border: '0.5px solid #ffcccc', borderRadius: '12px' }}>
-                    <p style={{ color: '#cc3333', fontSize: '14px', fontWeight: 500 }}>{error}</p>
-                  </div>
-                )}
-
-                <button
-                  type="button"
-                  onClick={handleNextStep}
-                  disabled={isLoading}
-                  style={{ width: '100%', padding: '14px', background: '#1E2A3A', color: '#fff', fontFamily: 'Syne, sans-serif', fontWeight: 700, fontSize: '16px', borderRadius: '8px', border: 'none', cursor: isLoading ? 'not-allowed' : 'pointer', opacity: isLoading ? 0.5 : 1, transition: 'all 0.2s', height: '52px' }}
-                >
-                  Siguiente →
-                </button>
-              </div>
-            )}
-
-            {/* Step 2: Owner */}
-            {step === 'owner' && (
-              <div style={{ display: 'flex', flexDirection: 'column', gap: '24px' }}>
-                <div>
-                  <label htmlFor="ownerName" style={{ display: 'block', fontSize: '14px', fontWeight: 500, color: '#aaa', marginBottom: '12px' }}>
-                    Tu nombre completo *
-                  </label>
-                  <input
-                    id="ownerName"
-                    type="text"
-                    value={ownerName}
-                    onChange={(e) => setOwnerName(e.target.value)}
-                    style={{ width: '100%', padding: '14px 16px', background: '#f8f8f8', border: '0.5px solid #e0e0e0', borderRadius: '8px', color: '#1a1a2e', fontSize: '16px', outline: 'none', transition: 'all 0.2s', height: '48px' }}
-                    placeholder="Ej: Juan Pérez"
-                    required
-                    disabled={isLoading}
-                    onFocus={(e) => e.target.style.borderColor = '#1E2A3A'}
-                    onBlur={(e) => e.target.style.borderColor = '#e0e0e0'}
-                  />
-                </div>
-
-                <div>
-                  <label htmlFor="contactPhone" style={{ display: 'block', fontSize: '14px', fontWeight: 500, color: '#aaa', marginBottom: '12px' }}>
-                    Teléfono de contacto *
-                  </label>
-                  <input
-                    id="contactPhone"
-                    type="tel"
-                    value={contactPhone}
-                    onChange={(e) => setContactPhone(e.target.value)}
-                    style={{ width: '100%', padding: '14px 16px', background: '#f8f8f8', border: '0.5px solid #e0e0e0', borderRadius: '8px', color: '#1a1a2e', fontSize: '16px', outline: 'none', transition: 'all 0.2s', height: '48px' }}
-                    placeholder="+54 9 11 1234-5678"
-                    required
-                    disabled={isLoading}
-                    onFocus={(e) => e.target.style.borderColor = '#1E2A3A'}
-                    onBlur={(e) => e.target.style.borderColor = '#e0e0e0'}
-                  />
-                </div>
-
-                <div>
-                  <label htmlFor="ownerEmail" style={{ display: 'block', fontSize: '14px', fontWeight: 500, color: '#aaa', marginBottom: '12px' }}>
-                    Email *
-                  </label>
-                  <input
-                    id="ownerEmail"
-                    type="email"
-                    value={ownerEmail}
-                    onChange={(e) => setOwnerEmail(e.target.value)}
-                    style={{ width: '100%', padding: '14px 16px', background: '#f8f8f8', border: '0.5px solid #e0e0e0', borderRadius: '8px', color: '#1a1a2e', fontSize: '16px', outline: 'none', transition: 'all 0.2s', height: '48px' }}
-                    placeholder="tu@email.com"
-                    required
-                    disabled={isLoading}
-                    onFocus={(e) => e.target.style.borderColor = '#1E2A3A'}
-                    onBlur={(e) => e.target.style.borderColor = '#e0e0e0'}
-                  />
-                </div>
-
-                <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '16px' }}>
-                  <div>
-                    <label htmlFor="ownerPassword" style={{ display: 'block', fontSize: '14px', fontWeight: 500, color: '#aaa', marginBottom: '12px' }}>
-                      Contraseña *
-                    </label>
-                    <input
-                      id="ownerPassword"
-                      type="password"
-                      value={ownerPassword}
-                      onChange={(e) => setOwnerPassword(e.target.value)}
-                      style={{ width: '100%', padding: '14px 16px', background: '#f8f8f8', border: '0.5px solid #e0e0e0', borderRadius: '8px', color: '#1a1a2e', fontSize: '16px', outline: 'none', transition: 'all 0.2s', height: '48px' }}
-                      placeholder="••••••••"
-                      required
-                      disabled={isLoading}
-                      onFocus={(e) => e.target.style.borderColor = '#1E2A3A'}
-                      onBlur={(e) => e.target.style.borderColor = '#e0e0e0'}
-                    />
-                    <div style={{ marginTop: '8px', fontSize: '12px', color: '#aaa' }}>Mínimo 8 caracteres</div>
-                  </div>
-                  <div>
-                    <label htmlFor="ownerPasswordConfirm" style={{ display: 'block', fontSize: '14px', fontWeight: 500, color: '#aaa', marginBottom: '12px' }}>
-                      Confirmar contraseña *
-                    </label>
-                    <input
-                      id="ownerPasswordConfirm"
-                      type="password"
-                      value={ownerPasswordConfirm}
-                      onChange={(e) => setOwnerPasswordConfirm(e.target.value)}
-                      style={{ width: '100%', padding: '14px 16px', background: '#f8f8f8', border: '0.5px solid #e0e0e0', borderRadius: '8px', color: '#1a1a2e', fontSize: '16px', outline: 'none', transition: 'all 0.2s', height: '48px' }}
-                      placeholder="••••••••"
-                      required
-                      disabled={isLoading}
-                      onFocus={(e) => e.target.style.borderColor = '#1E2A3A'}
-                      onBlur={(e) => e.target.style.borderColor = '#e0e0e0'}
-                    />
-                  </div>
-                </div>
-
-                <div style={{ display: 'flex', alignItems: 'flex-start', gap: '12px' }}>
-                  <input
-                    id="acceptTerms"
-                    type="checkbox"
-                    checked={acceptTerms}
-                    onChange={(e) => setAcceptTerms(e.target.checked)}
-                    style={{ width: '20px', height: '20px', marginTop: '2px' }}
-                    disabled={isLoading}
-                  />
-                  <label htmlFor="acceptTerms" style={{ fontSize: '14px', color: '#aaa', lineHeight: '1.5' }}>
-                    Acepto los{' '}
-                    {/* TODO: create /terminos route */}
-                    <span style={{ color: '#1E2A3A', textDecoration: 'none', cursor: 'default' }}>
-                      términos de uso
-                    </span>{' '}
-                    y{' '}
-                    {/* TODO: create /privacidad route */}
-                    <span style={{ color: '#1E2A3A', textDecoration: 'none', cursor: 'default' }}>
-                      política de privacidad
-                    </span>
-                  </label>
-                </div>
-
-                {error && (
-                  <div style={{ padding: '16px', background: '#fff5f5', border: '0.5px solid #ffcccc', borderRadius: '12px' }}>
-                    <p style={{ color: '#cc3333', fontSize: '14px', fontWeight: 500 }}>{error}</p>
-                  </div>
-                )}
-
-                <div style={{ display: 'flex', flexDirection: 'column', gap: '16px' }}>
-                  <button
-                    type="submit"
-                    disabled={isLoading || !acceptTerms}
-                    style={{ width: '100%', padding: '14px', background: '#1E2A3A', color: '#fff', fontFamily: 'Syne, sans-serif', fontWeight: 700, fontSize: '16px', borderRadius: '8px', border: 'none', cursor: isLoading ? 'not-allowed' : 'pointer', opacity: isLoading || !acceptTerms ? 0.5 : 1, transition: 'all 0.2s', height: '52px' }}
-                  >
-                    {isLoading ? (
-                      <span style={{ display: 'flex', alignItems: 'center', justifyContent: 'center', gap: '8px' }}>
-                        <div style={{ width: '20px', height: '20px', border: '2px solid #fff', borderTopColor: 'transparent', borderRadius: '9999px', animation: 'spin 1s linear infinite' }} />
-                        Creando barbería...
-                      </span>
-                    ) : (
-                      'Crear mi barbería'
-                    )}
-                  </button>
-                  <button
-                    type="button"
-                    onClick={handlePrevStep}
-                    disabled={isLoading}
-                    style={{ width: '100%', padding: '14px', background: 'transparent', color: '#aaa', fontFamily: 'Syne, sans-serif', fontWeight: 600, fontSize: '14px', borderRadius: '8px', border: '0.5px solid #e0e0e0', cursor: 'pointer', transition: 'all 0.2s', height: '44px' }}
-                  >
-                    ← Atrás
-                  </button>
-                </div>
-              </div>
-            )}
-          </form>
-
-          <div style={{ marginTop: '32px', paddingTop: '24px', borderTop: '0.5px solid #e0e0e0', textAlign: 'center' }}>
-            <p style={{ fontSize: '14px', color: '#aaa' }}>
-              ¿Ya tenés una barbería?{' '}
-              <a href="/login" style={{ color: '#1E2A3A', textDecoration: 'none', fontWeight: 600 }}>Ingresá</a>
-            </p>
-          </div>
-        </div>
-
-        <div style={{ marginTop: '24px', textAlign: 'center' }}>
-          <p style={{ color: '#aaa', fontSize: '14px' }}>
-            © {new Date().getFullYear()} Aliada Barberías • Sistema de gestión profesional
-          </p>
-        </div>
-      </div>
-    </div>
+        </form>
+        <footer>¿Ya tenés una barbería? <a href="/login">Ingresá</a></footer>
+      </article>
+    </main>
   )
 }
+

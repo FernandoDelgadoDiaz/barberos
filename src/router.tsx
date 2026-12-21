@@ -10,6 +10,7 @@ import { Summary } from './pages/barber/Summary'
 import { LivePanel } from './pages/owner/LivePanel'
 import { Metrics } from './pages/owner/Metrics'
 import { Settings } from './pages/owner/Settings'
+import { OwnerSetup } from './pages/owner/OwnerSetup'
 import { Barbers } from './pages/owner/Barbers'
 import { Services } from './pages/owner/Services'
 import { History } from './pages/owner/History'
@@ -89,6 +90,10 @@ export const router = createBrowserRouter([
             element: <Products />
           },
           {
+            path: 'setup',
+            element: <OwnerSetup />
+          },
+          {
             path: 'settings',
             element: <Settings />
           },
@@ -127,3 +132,4 @@ export const router = createBrowserRouter([
     element: <Navigate to="/login" replace />
   }
 ])
+
