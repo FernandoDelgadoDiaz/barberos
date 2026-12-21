@@ -1,4 +1,5 @@
 import { useState, useEffect, useRef } from 'react'
+import { Link } from 'react-router-dom'
 import { useTenantStore } from '../../stores/tenantStore'
 import { supabase } from '../../config/supabase'
 import type { CommissionRule, CommissionRules, Tenant } from '../../types'
@@ -382,6 +383,10 @@ export function Settings() {
     <div className="premium-settings" style={{ maxWidth: '1000px', margin: '0 auto' }}>
       <h1 className="premium-settings-title" style={{ fontFamily: 'Syne, sans-serif', fontWeight: 700, fontSize: '26px', color: '#1a1a2e', marginBottom: '8px' }}>Configuración</h1>
       <p className="premium-settings-subtitle" style={{ color: '#aaa', fontSize: '14px', marginBottom: '32px' }}>Personalizá tu barbería y administrá sus reglas</p>
+
+      <Link to="/owner/setup" style={{ display: 'inline-flex', alignItems: 'center', minHeight: '44px', marginBottom: '18px', color: '#1d4ed8', fontSize: '14px', fontWeight: 650, textDecoration: 'none' }}>
+        Primeros pasos →
+      </Link>
 
       {/* Success message */}
       {success && (
@@ -994,3 +999,4 @@ export function Settings() {
     </div>
   )
 }
+

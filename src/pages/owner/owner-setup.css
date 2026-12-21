@@ -1,0 +1,35 @@
+/* Scoped to the optional guide. Existing dashboard styling is unchanged. */
+.owner-setup{max-width:760px;margin:0 auto;padding:clamp(16px,4vw,28px) clamp(14px,4vw,28px) 100px;color:#0f172a;font:15px/1.5 'Inter',system-ui,sans-serif}
+.owner-setup *{box-sizing:border-box}
+.owner-setup-header{margin-bottom:20px}
+.owner-setup-back{display:inline-block;color:#2563eb;font-weight:650;text-decoration:none;margin-bottom:12px}
+.owner-setup h1{margin:0 0 6px;font-size:clamp(26px,6vw,34px);letter-spacing:-.05em;line-height:1.2;font-weight:780}
+.owner-setup h2{font-size:16px;font-weight:750;letter-spacing:-.015em;margin:0;line-height:1.35}
+.owner-setup p{margin:6px 0;color:#526279}
+.owner-setup-progress,.owner-setup-share,.owner-setup-step{background:#fff;border:1px solid #e7edf6;border-radius:15px;padding:17px;box-shadow:0 1px 2px #0f172a06}
+.owner-setup-progress{background:#f0f5ff;border-color:#d7e6ff}
+.owner-setup-progress-heading{display:flex;align-items:center;justify-content:space-between;gap:12px}
+.owner-setup-progress-heading strong{color:#1d4ed8;font-variant-numeric:tabular-nums;white-space:nowrap}
+.owner-setup progress{width:100%;height:10px;display:block;margin:12px 0 10px;border:0;border-radius:999px;overflow:hidden;background:#dbeafe;accent-color:#2563eb}
+.owner-setup progress::-webkit-progress-bar{background:#dbeafe;border-radius:999px}
+.owner-setup progress::-webkit-progress-value{background:#2563eb;border-radius:999px}
+.owner-setup-steps{padding:0;margin:16px 0;list-style:none;display:grid;gap:12px}
+.owner-setup-step{display:flex;gap:12px;align-items:flex-start}
+.owner-setup-marker{display:grid;place-items:center;width:34px;height:34px;flex:none;background:#eff6ff;color:#1d4ed8;font-size:15px;font-weight:750;border-radius:11px}
+.owner-setup-marker-done{background:#dcfce7;color:#166534}
+.owner-setup-step-body{flex:1;min-width:0}
+.owner-setup-step-heading{display:flex;gap:8px;align-items:flex-start;justify-content:space-between;flex-wrap:wrap}
+.owner-setup-status{font-size:12px;font-weight:650;color:#475569;background:#f1f5f9;border-radius:8px;padding:3px 8px;white-space:nowrap}
+.owner-setup-status-done{background:#dcfce7;color:#166534}
+.owner-setup-step p,.owner-setup-share p{font-size:14px}
+.owner-setup-detail{font-weight:650;color:#354765!important}
+.owner-setup-action{display:inline-flex;align-items:center;justify-content:space-between;min-height:44px;gap:12px;font-weight:700;color:#1d4ed8;text-decoration:none;margin-top:2px}
+.owner-setup-action span{font-size:22px}
+.owner-setup-secondary,.owner-setup-primary{display:flex;align-items:center;justify-content:center;min-height:44px;padding:9px 14px;border-radius:10px;font:700 14px 'Inter',system-ui,sans-serif;cursor:pointer;text-decoration:none}
+.owner-setup-secondary{border:1px solid #bdd1f5;background:white;color:#1d4ed8;margin-top:10px}
+.owner-setup-secondary:disabled{opacity:.55;cursor:default}
+.owner-setup-url{display:block;margin:12px 0;overflow-wrap:anywhere;font-size:13px;color:#1d4ed8}
+.owner-setup-primary{width:100%;background:#2563eb;color:white;border:0;margin-top:18px}
+.owner-setup-note{text-align:center;font-size:12px;padding:5px}
+.owner-setup a:focus-visible,.owner-setup button:focus-visible{outline:3px solid #93c5fd;outline-offset:2px}
+@media(min-width:769px){.owner-setup{padding-bottom:30px}}

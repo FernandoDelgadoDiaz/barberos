@@ -23,3 +23,12 @@ Candidato aislado en rama feature/guided-registration. No fusionar a master ni p
 ## Próxima acción
 Validar el candidato en entorno aislado con CI y prueba de interfaz; revisar registro, configuración resultante, acceso del dueño y del barbero, y verificar el flujo de ventas anterior. Luego decidir si incorporar una guía dentro del panel para agregar equipo y productos. No fusionar ni desplegar sin revisión y autorización.
 Pendientes independientes: alinear duración de prueba gratuita con la oferta pública y revisar términos/privacidad. No se modificaron condiciones comerciales ni suscripciones.
+
+
+## Etapa 2 — Guía del dueño (20/12/2026)
+- Nueva ruta protegida /owner/setup, solo para rol owner, bajo los mismos guards de suscripción y prueba. Se accede por el enlace explícito de éxito de registro o desde Configuración, sin modificar el destino de ingreso normal. El enlace que se comparte con el equipo sigue siendo el habitual, sin flag de guía.
+- Guía de servicios, equipo, productos opcionales y primera atención real. Consultas de solo lectura con tenant_id, RLS existente, manejo de error/reintento y cancelación. El dueño-barbero solo no necesita personal adicional. El avance se deriva de datos actuales, no de visitas a pantallas y no de datos persistidos localmente. La primera atención requiere un servicio completado con precio positivo; no cuentan productos solos ni anulaciones.
+- Se reutilizan pantallas y funciones existentes. No se cambian caja, turnos, comisiones, catálogo, reglas de permisos, tablas, ni despliegue.
+- 12 escenarios locales del helper de navegación y lecturas/progreso de la guía aprobados. Reejecutados: 26 de alta, todos los escenarios del handler de ventas y escenarios económicos, aprobados.
+- Se agregó E2E de alta y guía con API interceptada, incluido el login normal, el dueño sin empleados, errores de lectura y mobile/desktop. Pendiente resultado de ejecución en CI, junto al build y lint. CI estándar de GitHub en repo público, sin despliegue, rama feature/guided-registration únicamente.
+- Próxima acción: completar validación de CI y revisar la interfaz en una ejecución aislada. No merge/publish sin autorización. La guía no realiza cambios de configuración ni escribe ventas: lo hace el usuario en las pantallas originales.

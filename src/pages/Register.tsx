@@ -209,7 +209,7 @@ export function Register() {
           <li>Para trabajar, el barbero inicia su turno, elige “Registrar cliente”, selecciona los servicios y confirma el medio de pago. Cargá únicamente atenciones reales.</li>
           <li>Consultá los resultados en el Panel en vivo y las comisiones en el historial.</li>
         </ol>
-        <button type="button" className="reg-primary" onClick={() => navigate('/login?tenant=' + draft.slug)}>Ingresar a mi barbería</button>
+        <button type="button" className="reg-primary" onClick={() => navigate('/login?tenant=' + encodeURIComponent(draft.slug) + '&setup=1')}>Ingresar y empezar</button>
       </article>
     </main>
   )
@@ -321,3 +321,4 @@ export function Register() {
     </main>
   )
 }
+
