@@ -159,6 +159,38 @@ await run('Prices are stored as exact cents (float noise normalized)', async () 
   const {catalog} = await success({...setup, services:[{...setup.services[0], base_price: 0.1 + 0.2}, {name:'Minimo', base_price:0.01, duration_min:10}]})
   assert.deepEqual(catalog.map(c => c.base_price), [0.3, 0.01])
 })
+// R-3 / R-4: server-side minimums and anti-abuse, all rejected before any write.
+for (const [name, patch] of Object.entries({
+  'short password': { owner_password: '1234567' },
+  'overlong password': { owner_password: 'x'.repeat(73) },
+  'invalid email': { owner_email: 'no-es-un-correo' },
+  'honeypot filled': { website: 'http://spam.example' },
+})) {
+  await run('Reject '+name+' before writes', async () => {
+    assert.equal((await call({ ...request, ...patch })).statusCode, 400)
+    noWrites()
+  })
+}
+await run('Accept an 8-character password and an empty honeypot', async () => {
+  const res = await call({ ...request, owner_password: '12345678', website: '' })
+  assert.equal(res.statusCode, 200, res.body)
+})
+await run('Hourly cap on new shops returns 429 without writing', async () => {
+  const now = new Date().toISOString()
+  for (let i = 0; i < 10; i++) db.tables.tenants.push({ id: 'recent-'+i, slug: 'recent-'+i, created_at: now })
+  const before = structuredClone(db.tables)
+  const res = await call(request)
+  assert.equal(res.statusCode, 429)
+  assert.deepEqual(db.tables, before)
+  assert.deepEqual(db.authUsers, seed.authUsers)
+  db.tables.tenants = db.tables.tenants.filter(t => !String(t.id).startsWith('recent-'))
+})
+await run('Older signups do not count toward the hourly cap', async () => {
+  const old = new Date(Date.now() - 2 * 60 * 60 * 1000).toISOString()
+  for (let i = 0; i < 10; i++) db.tables.tenants.push({ id: 'old-'+i, slug: 'old-'+i, created_at: old })
+  assert.equal((await call(request)).statusCode, 200)
+  db.tables.tenants = db.tables.tenants.filter(t => !String(t.id).startsWith('old-'))
+})
 // P-3: exceptions (not just returned errors) and failures inside the cleanup itself.
 for (const table of ['tenants','profiles','services_catalog']) {
   await run('No orphans after an exception inserting '+table, async () => {

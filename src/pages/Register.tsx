@@ -95,6 +95,7 @@ export function Register() {
   const [ownerPassword, setOwnerPassword] = useState('')
   const [confirmPassword, setConfirmPassword] = useState('')
   const [acceptTerms, setAcceptTerms] = useState(false)
+  const [honeypot, setHoneypot] = useState('') // anti-bot: hidden from people
   const [error, setError] = useState<string | null>(null)
   const [busy, setBusy] = useState(false)
   const [success, setSuccess] = useState(false)
@@ -172,7 +173,7 @@ export function Register() {
         body: JSON.stringify({
           barberia_name: draft.name.trim(), slug: draft.slug, owner_name: ownerName.trim(),
           owner_email: ownerEmail.trim(), owner_password: ownerPassword, contact_phone: contactPhone.trim(),
-          setup: result.value
+          setup: result.value, website: honeypot
         })
       })
       const data = await response.json() as { error?: string; success?: boolean }
@@ -236,6 +237,9 @@ export function Register() {
           'Revisá tu configuración y completá el alta.'
         ][draft.step]}</p>
         <form onSubmit={submit} noValidate>
+          <div aria-hidden="true" style={{ position: 'absolute', left: '-10000px', width: 1, height: 1, overflow: 'hidden' }}>
+            <label>Sitio web<input type="text" name="website" tabIndex={-1} autoComplete="off" value={honeypot} onChange={e => setHoneypot(e.target.value)} /></label>
+          </div>
           {draft.step === 0 && <div className="reg-fields">
             <label>Nombre de tu barbería<input value={draft.name} maxLength={80} required onChange={e => {
               const name = e.target.value

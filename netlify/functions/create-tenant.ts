@@ -16,6 +16,7 @@ interface RequestBody {
   secondary_color?: string
   contact_phone?: string
   setup?: unknown
+  website?: unknown // honeypot: must stay empty
 }
 
 interface TenantInsert {
@@ -57,6 +58,11 @@ const defaultServices = [
   { name: 'Cejas', base_price: 500, duration_min: 15 },
   { name: 'Diseño', base_price: 2000, duration_min: 45 }
 ]
+
+const MIN_PASSWORD_LENGTH = 8
+const MAX_PASSWORD_LENGTH = 72 // bcrypt limit in Supabase Auth
+const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/
+const MAX_SIGNUPS_PER_HOUR = 10
 
 interface CreatedIds { userId?: string; tenantId?: string }
 
@@ -127,6 +133,18 @@ export const handler = async (event: NetlifyFunctionEvent) => {
       }
     }
 
+    // Same minimums the signup screen shows, enforced here too (R-3).
+    if (typeof body.owner_password !== 'string' || body.owner_password.length < MIN_PASSWORD_LENGTH || body.owner_password.length > MAX_PASSWORD_LENGTH) {
+      return { statusCode: 400, headers, body: JSON.stringify({ error: `La contraseña debe tener entre ${MIN_PASSWORD_LENGTH} y ${MAX_PASSWORD_LENGTH} caracteres.` }) }
+    }
+    if (typeof body.owner_email !== 'string' || !EMAIL_RE.test(body.owner_email.trim()) || body.owner_email.length > 254) {
+      return { statusCode: 400, headers, body: JSON.stringify({ error: 'Ingresá un correo electrónico válido.' }) }
+    }
+    // Anti-abuse without paid services (R-4): a field people never see or fill.
+    if (typeof body.website === 'string' && body.website.trim() !== '') {
+      return { statusCode: 400, headers, body: JSON.stringify({ error: 'No pudimos procesar el registro.' }) }
+    }
+
     // Validate contact_phone (required, min 8 chars)
     if (!body.contact_phone || body.contact_phone.trim().length < 8) {
       return {
@@ -153,6 +171,18 @@ export const handler = async (event: NetlifyFunctionEvent) => {
       return { statusCode: 400, headers, body: JSON.stringify({ error: validated.error }) }
     }
     const setup = validated?.ok ? validated.value : null
+
+    // Anti-abuse (R-4): global cap on new shops per hour. Fails open if the count
+    // itself fails, so a database hiccup never blocks a genuine signup.
+    const since = new Date(Date.now() - 60 * 60 * 1000).toISOString()
+    const { count: recentSignups, error: recentError } = await supabase
+      .from('tenants')
+      .select('id', { count: 'exact', head: true })
+      .gte('created_at', since)
+    if (recentError) console.error('Signup rate check failed (allowing):', recentError)
+    else if ((recentSignups ?? 0) >= MAX_SIGNUPS_PER_HOUR) {
+      return { statusCode: 429, headers, body: JSON.stringify({ error: 'Estamos recibiendo muchos registros. Probá de nuevo en un rato.' }) }
+    }
 
     // Check if slug already exists
     const { data: existingTenant, error: slugError } = await supabase

@@ -140,6 +140,7 @@ try {
     assert.deepEqual(state.registration.setup.services,[{name:'Corte',base_price:12000,duration_min:30}])
     assert.deepEqual(state.registration.setup.commission_rules.rules,[{from_service:1,to_service:null,barber_pct:70,owner_pct:30}])
     assert.equal(state.registration.setup.owner_mode,'manager')
+    assert.equal(state.registration.website,'','A person never fills the anti-bot field')
     await page.getByRole('button',{name:'Ingresar y empezar'}).click()
     await page.waitForURL('**/login?tenant=synthetic-shop&setup=1')
     assert.equal(await page.evaluate(()=>sessionStorage.getItem('barberos-registration-setup-v1')),null)
