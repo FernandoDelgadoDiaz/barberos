@@ -1,5 +1,6 @@
 import { createClient } from '@supabase/supabase-js'
 import { fromCents, splitAttention, toCents } from '../../src/utils/commissionSplit.ts'
+import { priceToCents } from '../../src/utils/money.ts'
 
 const supabaseUrl = process.env.SUPABASE_URL!
 const supabaseServiceKey = process.env.SUPABASE_SERVICE_ROLE_KEY!
@@ -197,12 +198,16 @@ export const handler = async (event: NetlifyFunctionEvent) => {
     const body: RequestBody = JSON.parse(event.body)
     const paymentMethod: 'efectivo' | 'transferencia' =
       body.payment_method === 'transferencia' ? 'transferencia' : 'efectivo'
-    const tipAmount = fromCents(toCents(typeof body.tip_amount === 'number' ? body.tip_amount : 0))
     // Una propina negativa o NaN descontaba de la ganancia del barbero (o cortaba la
     // atención con un error genérico de cálculo). Es opcional, pero nunca negativa.
-    if (!Number.isFinite(tipAmount) || tipAmount < 0) {
-      return { statusCode: 400, headers, body: JSON.stringify({ error: 'Propina inválida: debe ser 0 o un monto positivo' }) }
+    // R-7: si viene, sigue la regla de money.ts (al menos un centavo y como máximo
+    // dos decimales): 0,005 o 1,001 se rechazan en vez de redondearse.
+    const rawTip = typeof body.tip_amount === 'number' ? body.tip_amount : 0
+    const tipCents = rawTip === 0 ? 0 : priceToCents(rawTip)
+    if (tipCents === null) {
+      return { statusCode: 400, headers, body: JSON.stringify({ error: 'Propina inválida: debe ser 0 o un monto positivo con hasta dos decimales' }) }
     }
+    const tipAmount = fromCents(tipCents)
     const tipPaymentMethod: 'efectivo' | 'transferencia' =
       body.tip_payment_method === 'transferencia' ? 'transferencia' : 'efectivo'
     const othersPaymentMethod: 'efectivo' | 'transferencia' =
@@ -250,12 +255,14 @@ export const handler = async (event: NetlifyFunctionEvent) => {
     const isProductOnly = body.services.length === 0
 
     // Validar cada servicio
+    // R-7: misma regla que el alta y Servicios (src/utils/money.ts): al menos un
+    // centavo y como máximo dos decimales. Nada se redondea en silencio.
     for (const service of body.services) {
-      if (!service.service_id || !(toCents(service.price_charged) >= 1)) {
+      if (!service.service_id || priceToCents(service.price_charged) === null) {
         return {
           statusCode: 400,
           headers,
-          body: JSON.stringify({ error: 'Each service must have service_id and positive price_charged' }),
+          body: JSON.stringify({ error: 'Cada servicio necesita service_id y un precio de al menos $0,01 con hasta dos decimales' }),
         }
       }
     }
@@ -376,12 +383,13 @@ export const handler = async (event: NetlifyFunctionEvent) => {
     // descontaba de la ganancia del dueño (totalOwnerEarning solo se valida contra
     // el 0 absoluto, así que la comisión de la atención absorbía el descuento).
     const legacyOthersAmount = Number(body.others_amount ?? 0)
-    if (!Number.isFinite(legacyOthersAmount) || legacyOthersAmount < 0) {
+    const legacyOthersCents = legacyOthersAmount === 0 ? 0 : priceToCents(legacyOthersAmount)
+    if (legacyOthersCents === null) {
       return { statusCode: 400, headers, body: JSON.stringify({ error: 'others_amount inválido' }) }
     }
     const othersAmount = products.length > 0
       ? fromCents(products.reduce((sum, p) => sum + toCents(p.line_total), 0))
-      : fromCents(toCents(legacyOthersAmount))
+      : fromCents(legacyOthersCents)
 
     // 2. Validate shift if provided
     if (body.shift_id) {
@@ -463,7 +471,7 @@ export const handler = async (event: NetlifyFunctionEvent) => {
     // 5. Calcular total_price sumando todos los servicios (0 en una venta suelta)
     // Todo el dinero se reparte en centavos enteros (regla documentada en
     // src/utils/commissionSplit.ts): barbero + dueño = total exacto.
-    const pricesCents = body.services.map(service => toCents(service.price_charged))
+    const pricesCents = body.services.map(service => priceToCents(service.price_charged) as number) // validados arriba
     const totalPrice = fromCents(pricesCents.reduce((sum, c) => sum + c, 0))
 
     // 6. Aplicar comisión sobre el TOTAL de la atención
@@ -476,7 +484,7 @@ export const handler = async (event: NetlifyFunctionEvent) => {
     // tip 100% al barbero; others 100% al dueño
     const split = splitAttention({
       pricesCents,
-      tipCents: toCents(tipAmount),
+      tipCents,
       othersCents: toCents(othersAmount),
       barberPct: pcts.barberPct,
       ownerPct: pcts.ownerPct,

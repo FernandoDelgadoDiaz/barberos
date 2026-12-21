@@ -37,7 +37,10 @@ export function getProductsStepAction(services: number, products: number): 'cont
 /** Tip typed by the barber → non-negative finite amount (empty, invalid or negative → 0). */
 export function sanitizeTip(raw: string): number {
   const value = parseFloat(raw.replace(',', '.'))
-  return Number.isFinite(value) && value > 0 ? value : 0
+  if (!Number.isFinite(value) || value <= 0) return 0
+  // R-7: el servidor solo acepta centavos enteros. El monto se lleva al centavo
+  // acá, así la pantalla de confirmación muestra exactamente lo que se guarda.
+  return Math.round(value * 100) / 100
 }
 
 export interface CheckoutItem {

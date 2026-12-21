@@ -36,6 +36,8 @@ assert.equal(sanitizeTip('abc'), 0)
 assert.equal(sanitizeTip('-500'), 0)
 assert.equal(sanitizeTip('1500'), 1500)
 assert.equal(sanitizeTip('1500,5'), 1500.5)
+assert.equal(sanitizeTip('1500,505'), 1500.51, 'R-7: la propina se lleva al centavo antes de mostrarla y enviarla')
+assert.equal(sanitizeTip('0,004'), 0)
 
 // Payload: service only, no tip, no products.
 let body = build({ services: [corte] })

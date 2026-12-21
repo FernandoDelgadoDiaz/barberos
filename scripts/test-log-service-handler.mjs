@@ -232,4 +232,30 @@ await scenario('Precio menor a un centavo se rechaza', async () => {
   assert.equal(appts().length, 0)
 })
 
+// R-7 (2ª auditoría): antes 0,005 y 0,009 pasaban como 0,01 y 1,001 como 1,00 con 200.
+for (const price of [0.005, 0.009, 1.001, 20000.001, -1, 0, 100_000_000]) {
+  await scenario('Precio '+price+' se rechaza sin redondear ni guardar', async () => {
+    const r = await post(payload({ services: [{ ...P.corte, base_price: price }] }))
+    assert.equal(r.status, 400)
+    assert.match(r.body.error, /al menos \$0,01 con hasta dos decimales/, 'lo rechaza la validación de precio, no un control posterior')
+    assert.equal(appts().length, 0)
+    assert.equal(logs().length, 0)
+  })
+}
+for (const [name, patch] of Object.entries({ 'propina 0,005': { tip_amount: 0.005 }, 'propina 1,001': { tip_amount: 1.001 }, 'importe suelto 0,009': { others_amount: 0.009 } })) {
+  await scenario(name+' se rechaza (misma regla que los precios)', async () => {
+    const r = await post({ ...payload({ services: [P.corte] }), ...patch })
+    assert.equal(r.status, 400)
+    assert.equal(appts().length, 0)
+  })
+}
+await scenario('Límites válidos: un centavo, dos decimales y el máximo de la columna', async () => {
+  for (const price of [0.01, 1.01, 99_999_999.99]) {
+    const r = await post(payload({ services: [{ ...P.corte, base_price: price }], tip: '0,01' }))
+    assert.equal(r.status, 200, String(price))
+    const a = appts().at(-1)
+    assert.equal(a.total_price, price)
+  }
+})
+
 console.log('log-service handler: all checkout scenarios passed')
