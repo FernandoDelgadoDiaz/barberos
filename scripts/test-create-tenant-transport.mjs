@@ -28,6 +28,7 @@ const reset = () => {
   S.lateDelay = 50
   S.authDelete = 'ok' // ok | network
   S.loseAfterInsert = null // tabla: guarda y después pierde la respuesta
+  S.tenantInsert = 'ok' // ok | cap (el trigger del tope por hora rechaza el INSERT: P0001 signup_rate_limited)
 }
 const json = (status, body, headers = {}) => new Response(body === undefined ? null : JSON.stringify(body), {
   status, headers: { 'content-type': 'application/json', 'x-supabase-api-version': '2024-01-01', ...headers },
@@ -99,6 +100,7 @@ globalThis.fetch = async (input, init = {}) => {
       return json(200, found)
     }
     if (method === 'POST') {
+      if (table === 'tenants' && S.tenantInsert === 'cap') return json(400, { code: 'P0001', details: null, hint: null, message: 'signup_rate_limited' })
       const incoming = (Array.isArray(body) ? body : [body]).map(r => ({ id: randomUUID(), ...(table === 'tenants' ? { created_at: new Date().toISOString() } : {}), ...r }))
       if (table === 'tenants' && incoming.some(r => rows.some(x => x.slug === r.slug))) return json(409, { code: '23505', message: 'duplicate key value violates unique constraint "tenants_slug_key"' })
       rows.push(...incoming)
@@ -115,7 +117,9 @@ globalThis.fetch = async (input, init = {}) => {
 }
 
 // El handler importa @supabase/supabase-js de verdad (sin loader).
-const { handler } = await import('../netlify/functions/create-tenant.ts')
+// CREATE_TENANT_HANDLER=<ruta absoluta> corre los escenarios contra otra versión
+// del handler (por ejemplo, la de producción) para comparar.
+const { handler } = await import(process.env.CREATE_TENANT_HANDLER ?? '../netlify/functions/create-tenant.ts')
 
 const setup = {
   version: 1, opening_time: '10:00', closing_time: '19:30', owner_mode: 'manager',
@@ -338,6 +342,25 @@ await run('Limpieza incompleta (Auth no responde al borrar): referencia visible 
   assert.match(r.body.reference, /^[0-9a-f-]{36}$/)
   assert.equal(accountsOf(request.owner_email)[0].app_metadata.signup_attempt_id, r.body.reference)
   assert.equal(shopsOf(request.slug).length, 0, 'la barbería sí se deshizo')
+})
+// ── Tope por hora (trigger trg_signup_hourly_cap) ───────────────────────────
+// Orden de publicación: el trigger se activa recién con este servidor publicado.
+await run('El trigger del tope rechaza la barbería: 429 con motivo y la cuenta creada se deshace', async () => {
+  S.tenantInsert = 'cap'
+  const r = await call()
+  assert.equal(r.status, 429)
+  assert.equal(r.body.reason, 'rate_limited')
+  nothingNew()
+})
+await run('El trigger rechaza y Auth no responde al borrar: referencia de soporte, nunca una cuenta huérfana sin rastro', async () => {
+  S.tenantInsert = 'cap'
+  S.authDelete = 'network'
+  const r = await call()
+  assert.equal(r.status, 500)
+  assert.equal(r.body.reason, 'support')
+  assert.match(r.body.reference, /^[0-9a-f-]{36}$/)
+  assert.equal(accountsOf(request.owner_email)[0].app_metadata.signup_attempt_id, r.body.reference, 'la cuenta queda marcada con la referencia')
+  assert.equal(shopsOf(request.slug).length, 0)
 })
 await run('Alta normal con el SDK real', async () => {
   const r = await call()
