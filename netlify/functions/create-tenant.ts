@@ -76,6 +76,9 @@ const requireEmailVerification = () => process.env.OWNER_EMAIL_VERIFICATION === 
 interface CreatedIds { userId?: string; tenantId?: string }
 interface StepError { message?: string; status?: number; code?: string }
 
+// R-4: the atomic hourly cap lives in a database trigger on tenants
+// (migration 20261223090000_signup_hourly_cap.sql); it raises this message.
+const isSignupCapError = (e: StepError | null | undefined) => Boolean(e?.message?.includes('signup_rate_limited'))
 const isUniqueViolation = (e: StepError | null | undefined) => e?.code === '23505'
 const isEmailTaken = (e: StepError | null | undefined) =>
   e?.code === 'email_exists' || e?.code === 'user_already_exists' || e?.status === 422 && /already/i.test(e?.message ?? '')
@@ -314,6 +317,9 @@ export const handler = async (event: NetlifyFunctionEvent) => {
         .insert(tenantInsert)
         .select()
         .single()
+      if (isSignupCapError(tenantError)) {
+        return await fail('tenant (hourly cap)', tenantError, { statusCode: 429, error: 'Estamos recibiendo muchos registros. Probá de nuevo en un rato.' })
+      }
       if (isUniqueViolation(tenantError)) {
         return await fail('tenant (slug taken)', tenantError, { statusCode: 409, error: 'Slug already taken' })
       }

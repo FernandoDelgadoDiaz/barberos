@@ -2,7 +2,7 @@
 // Supports only the query-builder surface the tests exercise.
 import { randomUUID } from 'node:crypto'
 
-export const db = { tables: {}, users: {}, failInsertOn: null, throwInsertOn: null, failDeleteOn: null, throwDeleteOn: null, failAuthDelete: false, loseResponseOn: null, authUsers: {}, passwordUpdates: [], rpcCalls: [], rpcResult: null }
+export const db = { tables: {}, users: {}, failInsertOn: null, throwInsertOn: null, failDeleteOn: null, throwDeleteOn: null, failAuthDelete: false, loseResponseOn: null, tenantInsertCap: null, authUsers: {}, passwordUpdates: [], rpcCalls: [], rpcResult: null }
 
 export function resetDb(seed) {
   db.tables = structuredClone(seed.tables)
@@ -13,6 +13,7 @@ export function resetDb(seed) {
   db.throwDeleteOn = null
   db.failAuthDelete = false
   db.loseResponseOn = null // 'auth' or a table: the write happens, then the call throws (lost response)
+  db.tenantInsertCap = null // emulates the atomic hourly cap trigger on tenants
   db.authUsers = structuredClone(seed.authUsers || {})
   db.passwordUpdates = []
   db.rpcCalls = []
@@ -36,6 +37,12 @@ class Query {
     if (this.mode === 'insert') {
       if (db.failInsertOn === this.table) return { data: null, error: { message: `forced failure on ${this.table}` } }
       if (db.throwInsertOn === this.table) throw new Error(`forced exception on ${this.table}`)
+      if (this.table === 'tenants' && db.tenantInsertCap != null) {
+        const since = new Date(Date.now() - 60 * 60 * 1000).toISOString()
+        if (this.rowsOf().filter(r => r.created_at >= since).length >= db.tenantInsertCap) {
+          return { data: null, error: { message: 'signup_rate_limited', code: 'P0001' } }
+        }
+      }
       const stamp = this.table === 'tenants' ? { created_at: new Date().toISOString() } : {}
       const inserted = this.rows.map(r => ({ id: randomUUID(), ...stamp, ...structuredClone(r) }))
       this.rowsOf().push(...inserted)

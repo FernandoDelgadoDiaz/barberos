@@ -292,6 +292,32 @@ await run('Correo ya registrado (cuenta ajena): 409 en castellano y nada borrado
   assert.doesNotMatch(JSON.parse(res.body).error, /already|Failed/)
   noWrites()
 })
+// R-4 (2ª auditoría): conteo e inserción separados. Reproducción de OpenAI: 9 altas
+// recientes y dos simultáneas. Sin el control atómico pasan las dos (11).
+const seedRecent = n => { const now = new Date().toISOString(); for (let i = 0; i < n; i++) db.tables.tenants.push({ id: 'recent-'+i, slug: 'recent-'+i, created_at: now }) }
+const dropRecent = () => { db.tables.tenants = db.tables.tenants.filter(t => !String(t.id).startsWith('recent-')) }
+const cleanNew = () => {
+  const ids = db.tables.tenants.filter(t => t.id !== 'existing' && !String(t.id).startsWith('recent-')).map(t => t.id)
+  for (const t of Object.keys(db.tables)) db.tables[t] = db.tables[t].filter(r => !ids.includes(r.id) && !ids.includes(r.tenant_id))
+  for (const id of Object.keys(db.authUsers)) if (id !== 'existing-user') delete db.authUsers[id]
+}
+await run('R-4 reproducido: el control previo solo no es atómico (9 + 2 simultáneas = 11)', async () => {
+  seedRecent(9)
+  const rs = await Promise.all([call(request), call({ ...request, slug: 'otra-barberia', owner_email: 'otra@example.invalid' })])
+  assert.deepEqual(rs.map(r => r.statusCode), [200, 200])
+  assert.equal(db.tables.tenants.filter(t => t.created_at).length, 11)
+  cleanNew(); dropRecent()
+})
+await run('R-4 con el tope atómico de la base: una pasa, la otra 429 y sin cuenta huérfana', async () => {
+  seedRecent(9)
+  db.tenantInsertCap = 10
+  const rs = await Promise.all([call(request), call({ ...request, slug: 'otra-barberia', owner_email: 'otra@example.invalid' })])
+  assert.deepEqual(rs.map(r => r.statusCode).sort(), [200, 429])
+  assert.equal(db.tables.tenants.filter(t => t.created_at).length, 10)
+  assert.equal(Object.keys(db.authUsers).length, 2, 'solo la cuenta existente y la del alta aceptada')
+  assert.equal(db.tables.profiles.length, seed.tables.profiles.length + 1)
+  cleanNew(); dropRecent()
+})
 // P-6: verificación del correo del dueño nuevo, apagada por defecto.
 await run('Sin OWNER_EMAIL_VERIFICATION el alta queda como hoy: correo confirmado', async () => {
   delete process.env.OWNER_EMAIL_VERIFICATION
