@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
+import { LEGAL_READY } from '../legal/legal';
 import { motion, AnimatePresence, useInView } from 'framer-motion';
 import type { Variants } from 'framer-motion';
 
@@ -944,13 +945,14 @@ const Landing = () => {
                   <a key="r" href="/register" style={{ ...footerLinkStyle, textDecoration: 'none' }}>Registro</a>,
                 ],
               },
-              {
+              // P-7: los enlaces legales aparecen solo cuando los textos están completos y aprobados.
+              ...(LEGAL_READY ? [{
                 title: 'Legal',
                 items: [
                   <a key="t" href="/terminos" style={{ ...footerLinkStyle, textDecoration: 'none' }}>Términos</a>,
                   <a key="p" href="/privacidad" style={{ ...footerLinkStyle, textDecoration: 'none' }}>Privacidad</a>,
                 ],
-              },
+              }] : []),
             ].map((col) => (
               <div key={col.title}>
                 <h4 style={{ color: '#ffffff', fontWeight: 600, fontSize: '13px', marginBottom: '16px', letterSpacing: '0.05em' }}>

@@ -356,26 +356,40 @@ await run('Con OWNER_EMAIL_VERIFICATION=required el dueño nuevo queda pendiente
     delete process.env.OWNER_EMAIL_VERIFICATION
   }
 })
-// P-7: aceptación obligatoria de Términos y Privacidad, registrada por el servidor.
+// P-7: mientras los textos no están completos y aprobados (LEGAL_READY false),
+// el alta no pide ni registra aceptación, como hoy en producción.
+await run('Términos sin publicar: el alta no exige aceptación ni guarda constancia', async () => {
+  const { accept_terms, terms_version, ...plain } = request
+  const response = await call(plain)
+  assert.equal(response.statusCode, 200, response.body)
+  const user = Object.values(db.authUsers).find(u => u.email === request.owner_email)
+  assert.equal(user.app_metadata.terms_version, undefined)
+  assert.equal(user.app_metadata.terms_accepted_at, undefined)
+})
+// Con los textos publicados: aceptación obligatoria, registrada por el servidor.
+const requireTerms = async fn => {
+  process.env.LEGAL_REQUIRE_ACCEPTANCE = '1'
+  try { await fn() } finally { delete process.env.LEGAL_REQUIRE_ACCEPTANCE }
+}
 for (const [name, patch] of [
   ['sin aceptar', { accept_terms: undefined }],
   ['aceptación falsa', { accept_terms: false }],
   ['aceptación como texto', { accept_terms: 'true' }],
   ['versión vieja o ausente', { terms_version: '2020-01-01' }],
 ]) {
-  await run('Términos: ' + name + ' → 400 sin escribir nada', async () => {
+  await run('Términos publicados: ' + name + ' → 400 sin escribir nada', () => requireTerms(async () => {
     const response = await call({ ...request, ...patch })
     assert.equal(response.statusCode, 400)
     assert.match(JSON.parse(response.body).error, /términos/)
     noWrites()
-  })
+  }))
 }
-await run('Términos: la cuenta guarda versión y fecha de aceptación (app_metadata, fijado por el servidor)', async () => {
+await run('Términos publicados: la cuenta guarda versión y fecha de aceptación (app_metadata, fijado por el servidor)', () => requireTerms(async () => {
   const before = Date.now()
   const { profile } = await success(setup)
   const meta = db.authUsers[profile.user_id].app_metadata
   assert.equal(meta.terms_version, LEGAL_VERSION)
   const at = Date.parse(meta.terms_accepted_at)
   assert.ok(at >= before - 1000 && at <= Date.now() + 1000)
-})
+}))
 console.log('Guided registration: '+count+' scenarios passed')

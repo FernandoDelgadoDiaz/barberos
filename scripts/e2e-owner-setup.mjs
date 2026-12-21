@@ -1,5 +1,6 @@
 // All network is intercepted; never contacts production or creates real records.
 import assert from 'node:assert/strict'
+import { LEGAL_READY } from '../src/legal/legal.ts'
 import { existsSync, readFileSync } from 'node:fs'
 import { extname, join, resolve } from 'node:path'
 import { chromium } from 'playwright-core'
@@ -142,7 +143,8 @@ try {
     await page.getByLabel('Correo electrónico').fill('test@example.invalid')
     await page.getByLabel('Contraseña (mínimo 8 caracteres)',{exact:true}).fill('fake-E2E-password')
     await page.getByLabel('Confirmar contraseña',{exact:true}).fill('fake-E2E-password')
-    await page.getByRole('checkbox',{name:/Acepto los términos/}).check()
+    if (LEGAL_READY) await page.getByRole('checkbox',{name:/Acepto los términos/}).check()
+    else assert.equal(await page.getByRole('checkbox',{name:/Acepto los términos/}).count(),0,'P-7: sin textos aprobados no se pide aceptar nada')
     assert.ok(await page.evaluate(()=>!(sessionStorage.getItem('barberos-registration-setup-v1')||'').includes('fake-E2E-password')))
     await page.getByRole('button',{name:'Crear mi barbería',exact:true}).click()
     await page.getByRole('heading',{name:'¡Tu barbería está lista!'}).waitFor()
@@ -150,19 +152,28 @@ try {
     assert.deepEqual(state.registration.setup.commission_rules.rules,[{from_service:1,to_service:null,barber_pct:70,owner_pct:30}])
     assert.equal(state.registration.setup.owner_mode,'manager')
     assert.equal(state.registration.website,'','A person never fills the anti-bot field')
-    assert.equal(state.registration.accept_terms,true)
-    assert.match(state.registration.terms_version,/^\d{4}-\d{2}-\d{2}/)
+    if (LEGAL_READY) {
+      assert.equal(state.registration.accept_terms,true)
+      assert.match(state.registration.terms_version,/^\d{4}-\d{2}-\d{2}$/)
+    } else {
+      assert.equal('accept_terms' in state.registration,false,'P-7: no se envía aceptación de textos sin publicar')
+    }
     assert.equal(await page.getByTestId('email-verification-pending').count(),0,'sin verificación activada no se pide confirmar el correo')
     await page.getByRole('button',{name:'Ingresar y empezar'}).click()
     await page.waitForURL('**/login?tenant=synthetic-shop&setup=1')
     assert.equal(await page.evaluate(()=>sessionStorage.getItem('barberos-registration-setup-v1')),null)
   })
-  await scenario('Términos y privacidad: enlaces desde el registro, páginas públicas marcadas como borrador',{session:false},async(page)=>{
+  await scenario(LEGAL_READY?'Términos y privacidad: páginas publicadas y enlazadas desde el registro':'Términos y privacidad sin aprobar: no se publican ni se enlazan',{session:false},async(page)=>{
     for (const [path,heading] of [['/terminos','Términos y condiciones'],['/privacidad','Política de privacidad']]) {
       await page.goto(path)
-      await page.getByRole('heading',{name:heading}).waitFor()
-      await page.getByTestId('legal-draft-notice').waitFor()
-      assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=window.innerWidth+1),'sin scroll horizontal')
+      if (LEGAL_READY) {
+        await page.getByRole('heading',{name:heading}).waitFor()
+        assert.equal(await page.getByText(/\[|A COMPLETAR|borrador/i).count(),0,'sin corchetes ni borrador')
+        assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=window.innerWidth+1),'sin scroll horizontal')
+      } else {
+        await page.waitForURL(url=>url.pathname==='/')
+        assert.equal(await page.getByRole('heading',{name:heading}).count(),0)
+      }
     }
     await page.goto('/register')
     for (const step of ['Nombre de tu barbería']) await page.getByLabel(step).fill('Synthetic shop')
@@ -172,8 +183,13 @@ try {
     await page.getByRole('button',{name:'Continuar',exact:true}).click()
     await page.getByRole('checkbox',{name:/Confirmo que los precios/}).check()
     await page.getByRole('button',{name:'Continuar',exact:true}).click()
-    assert.equal(await page.getByRole('link',{name:'términos y condiciones'}).getAttribute('href'),'/terminos')
-    assert.equal(await page.getByRole('link',{name:'política de privacidad'}).getAttribute('href'),'/privacidad')
+    await page.getByLabel('Tu nombre completo').waitFor()
+    if (LEGAL_READY) {
+      assert.equal(await page.getByRole('link',{name:'términos y condiciones'}).getAttribute('href'),'/terminos')
+      assert.equal(await page.getByRole('link',{name:'política de privacidad'}).getAttribute('href'),'/privacidad')
+    } else {
+      assert.equal(await page.getByRole('link',{name:/términos|privacidad/i}).count(),0)
+    }
   })
   await scenario('Verificación de correo activada: el alta pide confirmar y se puede reenviar',{session:false,verification:'pending'},async(page,state)=>{
     await page.goto('/register')
@@ -189,7 +205,7 @@ try {
     await page.getByLabel('Correo electrónico').fill('test@example.invalid')
     await page.getByLabel('Contraseña (mínimo 8 caracteres)',{exact:true}).fill('fake-E2E-password')
     await page.getByLabel('Confirmar contraseña',{exact:true}).fill('fake-E2E-password')
-    await page.getByRole('checkbox',{name:/Acepto los/}).check()
+    if (LEGAL_READY) await page.getByRole('checkbox',{name:/Acepto los/}).check()
     await page.getByRole('button',{name:'Crear mi barbería',exact:true}).click()
     await page.getByTestId('email-verification-pending').waitFor()
     await page.getByText(/Te enviamos un correo a test@example.invalid/).waitFor()
@@ -214,7 +230,7 @@ try {
     await page.getByLabel('Correo electrónico').fill('test@example.invalid')
     await page.getByLabel('Contraseña (mínimo 8 caracteres)',{exact:true}).fill('fake-E2E-password')
     await page.getByLabel('Confirmar contraseña',{exact:true}).fill('fake-E2E-password')
-    await page.getByRole('checkbox',{name:/Acepto los/}).check()
+    if (LEGAL_READY) await page.getByRole('checkbox',{name:/Acepto los/}).check()
     await page.getByRole('button',{name:'Crear mi barbería',exact:true}).click()
   }
   // P-3 (auditoría OpenAI 21/12): respuestas reales del servidor, con su forma exacta.

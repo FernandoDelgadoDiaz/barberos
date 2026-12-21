@@ -45,6 +45,7 @@ jobs:
       # P-3: SDK real de Supabase con transporte simulado (sin el loader de memoria)
       - run: node scripts/test-create-tenant-transport.mjs
       - run: node scripts/test-brand.mjs
+      - run: node scripts/test-legal.mjs
       - run: node scripts/test-access-state.mjs
         env:
           TZ: America/Argentina/Rio_Gallegos

@@ -4,7 +4,7 @@ import { useNavigate } from 'react-router-dom'
 import { validateRegistrationSetup } from '../utils/registrationSetup.ts'
 import type { OwnerMode, RegistrationSetup } from '../utils/registrationSetup.ts'
 import { resendConfirmation } from '../utils/emailVerification'
-import { LEGAL_VERSION } from '../legal/legal'
+import { LEGAL_READY, LEGAL_VERSION } from '../legal/legal'
 import './register-setup.css'
 
 type DraftService = { name: string; price: string; duration: string }
@@ -177,7 +177,7 @@ export function Register() {
     if (ownerPassword.length < 8 || ownerPassword !== confirmPassword) {
       setError('Las contraseñas deben coincidir y tener al menos 8 caracteres.'); return
     }
-    if (!acceptTerms) { setError('Debés aceptar los términos de uso.'); return }
+    if (LEGAL_READY && !acceptTerms) { setError('Debés aceptar los términos y condiciones y la política de privacidad.'); return }
     setError(null)
     setFailure(null)
     setBusy(true)
@@ -188,7 +188,7 @@ export function Register() {
           barberia_name: draft.name.trim(), slug: draft.slug, owner_name: ownerName.trim(),
           owner_email: ownerEmail.trim(), owner_password: ownerPassword, contact_phone: contactPhone.trim(),
           setup: result.value, website: honeypot,
-          accept_terms: acceptTerms, terms_version: LEGAL_VERSION
+          ...(LEGAL_READY ? { accept_terms: acceptTerms, terms_version: LEGAL_VERSION } : {})
         })
       })
       const data = await response.json() as { error?: string; success?: boolean; email_verification?: string; reason?: string; reference?: string }
@@ -361,7 +361,9 @@ export function Register() {
             <label>Correo electrónico<input type="email" value={ownerEmail} onChange={e => setOwnerEmail(e.target.value)} autoComplete="email" required disabled={busy} /></label>
             <label>Contraseña (mínimo 8 caracteres)<input type="password" value={ownerPassword} onChange={e => setOwnerPassword(e.target.value)} autoComplete="new-password" minLength={8} required disabled={busy} /></label>
             <label>Confirmar contraseña<input type="password" value={confirmPassword} onChange={e => setConfirmPassword(e.target.value)} autoComplete="new-password" minLength={8} required disabled={busy} /></label>
-            <label className="reg-check"><input type="checkbox" checked={acceptTerms} onChange={e => setAcceptTerms(e.target.checked)} disabled={busy} /><span>Acepto los <a href="/terminos" target="_blank" rel="noopener noreferrer">términos y condiciones</a> y la <a href="/privacidad" target="_blank" rel="noopener noreferrer">política de privacidad</a>.</span></label>
+            {LEGAL_READY && (
+              <label className="reg-check"><input type="checkbox" checked={acceptTerms} onChange={e => setAcceptTerms(e.target.checked)} disabled={busy} /><span>Acepto los <a href="/terminos" target="_blank" rel="noopener noreferrer">términos y condiciones</a> y la <a href="/privacidad" target="_blank" rel="noopener noreferrer">política de privacidad</a>.</span></label>
+            )}
           </div>}
           {error && <p className="reg-error" role="alert">{error}</p>}
           {failure?.kind === 'email_taken' && <p className="reg-help" data-testid="signup-email-taken">

@@ -1,7 +1,7 @@
 import { randomUUID } from 'node:crypto'
 import { createClient, isAuthApiError } from '@supabase/supabase-js'
 import { validateRegistrationSetup } from '../../src/utils/registrationSetup.ts'
-import { LEGAL_VERSION } from '../../src/legal/legal.ts'
+import { LEGAL_READY, LEGAL_VERSION } from '../../src/legal/legal.ts'
 
 const supabaseUrl = process.env.SUPABASE_URL!
 const supabaseServiceKey = process.env.SUPABASE_SERVICE_ROLE_KEY!
@@ -227,8 +227,12 @@ export const handler = async (event: NetlifyFunctionEvent) => {
     if (typeof body.website === 'string' && body.website.trim() !== '') {
       return { statusCode: 400, headers, body: JSON.stringify({ error: 'No pudimos procesar el registro.' }) }
     }
-    // P-7: aceptación obligatoria de la versión vigente de Términos y Privacidad.
-    if (body.accept_terms !== true || body.terms_version !== LEGAL_VERSION) {
+    // P-7: aceptación obligatoria de la versión vigente de Términos y Privacidad,
+    // solo cuando los textos están completos y aprobados (LEGAL_READY). Mientras
+    // tanto el alta funciona como en producción: no se pide ni se registra nada.
+    // LEGAL_REQUIRE_ACCEPTANCE=1 lo fuerza en las pruebas (solo puede endurecer).
+    const termsRequired = LEGAL_READY || process.env.LEGAL_REQUIRE_ACCEPTANCE === '1'
+    if (termsRequired && (body.accept_terms !== true || body.terms_version !== LEGAL_VERSION)) {
       return { statusCode: 400, headers, body: JSON.stringify({ error: 'Para crear la cuenta tenés que aceptar los términos y condiciones y la política de privacidad vigentes. Si la página estaba abierta hace mucho, recargala.' }) }
     }
 
@@ -337,8 +341,7 @@ export const handler = async (event: NetlifyFunctionEvent) => {
           // P-7: constancia de aceptación en la cuenta, fijada por el servidor
           // (app_metadata no es editable por el usuario).
           app_metadata: {
-            terms_version: LEGAL_VERSION,
-            terms_accepted_at: new Date().toISOString(),
+            ...(termsRequired ? { terms_version: LEGAL_VERSION, terms_accepted_at: new Date().toISOString() } : {}),
             signup_attempt_id: attemptId,
             signup_tenant_id: newTenantId,
           },
