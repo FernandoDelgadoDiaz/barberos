@@ -5,8 +5,8 @@
 -- anulaciones. Las operaciones históricas no se recalculan: esto solo actúa
 -- cuando el dueño anula una atención, y solo sobre las posteriores de ese turno.
 --
--- Reversión: volver a aplicar la función de 20261206000000_owner_void_attention.sql.
--- (scripts/release/revert-void-attention-cents.sql).
+-- Reversión: restaurar la copia exacta de la función vigente tomada antes de
+-- aplicar (scripts/release/capture-void-attention.sql, R-8).
 --
 -- Sin BEGIN/COMMIT propios: así un ensayo puede envolverla en BEGIN ... ROLLBACK
 -- sin dejarla aplicada. Para aplicarla de forma atómica, ver scripts/release/README.md.

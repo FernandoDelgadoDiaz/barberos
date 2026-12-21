@@ -1,109 +1,72 @@
 # Publicación de `fix/precommercial-hardening`
 
 Procedimiento para publicar en producción. Nada de esto se ejecuta sin la
-autorización expresa de Fernando. Lo comprueba, en un Postgres descartable,
-`scripts/test-release-rehearsal-sql.mjs`, que corre en el CI.
+autorización expresa de Fernando. Lo comprueba en un Postgres 17 descartable
+`scripts/test-release-rehearsal-sql.mjs` (CI).
 
-## Tres operaciones distintas
+## Archivos
+
+| Archivo | Para qué | Escribe |
+|---|---|---|
+| `snapshot.sql` | Foto de los objetos que cambian: huella, propietario y permisos de funciones, triggers y valor por defecto | No |
+| `capture-void-attention.sql` | Copia **exacta** de la función de anulación vigente en T0, con propietario y permisos (R-8). Su resultado se guarda en privado y es la reversión del paso 1 | No |
+| `baseline.sql` | Totales y descuadres por barbería | No |
+| `interval-check.sql` | Filas registradas desde T0 (`created_at`; en `voided_attentions`, `voided_at`) | No |
+| `revert-signup-hourly-cap.sql` | Reversión del tope de altas | Sí |
+| `revert-trial-15-days.sql` | Reversión de la prueba de 15 días | Sí |
+
+La función de anulación **no** se revierte desde el archivo de migración: en
+producción se aplicó sin sus comentarios, así que volver a aplicar el archivo
+deja otra huella (`c20fa907…` en lugar de `cf90a5f…`).
+
+## Ensayo, aplicación y reversión
 
 | Operación | Cómo | Resultado |
 |---|---|---|
-| **Ensayo** | `BEGIN;` + el archivo + comprobaciones + `ROLLBACK;` en una sola sesión del SQL Editor | Nada queda aplicado. La foto (`snapshot.sql`) es idéntica antes y después. |
-| **Aplicación definitiva** | El archivo completo como **una sola consulta** (SQL Editor → Run, o `apply_migration`) | Es atómica: si falla una sentencia no queda nada. |
-| **Reversión** | El `revert-*.sql` correspondiente, también como una sola consulta | La foto vuelve a ser idéntica a la tomada antes de aplicar. |
+| **Ensayo** | `BEGIN;` + el archivo + comprobaciones + `ROLLBACK;`, en una sola sesión del SQL Editor | Nada queda aplicado: `snapshot.sql` da lo mismo antes y después |
+| **Aplicación** | El archivo completo como **una sola consulta** (SQL Editor → Run) | Atómica: si falla una sentencia, no queda nada |
+| **Reversión** | El texto de reversión como una sola consulta | `snapshot.sql` vuelve a ser idéntico a T0 |
 
-Las migraciones pendientes no traen `BEGIN`/`COMMIT` propios. Un archivo que
-los tenga, ensayado dentro de `BEGIN ... ROLLBACK`, queda aplicado igual: su
-`COMMIT` cierra la transacción del ensayo y el `ROLLBACK` final ya no tiene
-nada que deshacer. El CI rechaza cualquier migración pendiente que los traiga.
-Con `psql -f` usar siempre `--single-transaction`: sin esa opción cada
-sentencia se confirma por separado.
+Las migraciones pendientes no traen `BEGIN`/`COMMIT` propios (el CI lo
+controla). Con `psql -f`, usar siempre `--single-transaction`.
 
-## Componentes y orden
+## Lista para publicar
 
-| # | Componente | Depende de | Reversión |
-|---|---|---|---|
-| 1 | `20261222090000_void_attention_cents` (anulación en centavos) | — | `revert-void-attention-cents.sql` |
-| 2 | Código nuevo (fusión del PR, despliegue de Netlify) | — | Netlify → Deploys → publicar el deploy anterior |
-| 3 | `20261223090000_signup_hourly_cap` (tope de altas por hora) | **2 verificado** | `revert-signup-hourly-cap.sql` |
-| 4 | Migración privada del catálogo (P-2) | 2 verificado | Ver Notion (privado) |
-| 5 | `20261222110000_trial_15_days_new_tenants` | **autorización comercial** | `revert-trial-15-days.sql` |
+**Antes (sin cambios en producción)**
+1. Autorización expresa de Fernando y ventana con el local cerrado (abre de 14 a 22 h AR; por ejemplo, de 10 a 13 h).
+2. Cero turnos abiertos (`baseline.sql`). Si hay alguno, coordinar con el dueño: no se cierran turnos desde la base.
+3. Respaldo: en Supabase → Database → Backups, uno de menos de 24 h. Si el plan no los tiene, `supabase db dump` (esquema) y `supabase db dump --data-only` con la contraseña de la base, guardados fuera del repositorio.
+4. Anotar T0, el deploy publicado de Netlify y los resultados de `snapshot.sql`, `baseline.sql` y la foto privada de P-2.
+5. Correr `capture-void-attention.sql` y guardar `restore_sql` en privado.
+6. Ensayar cada migración con `BEGIN ... ROLLBACK`. Después de cada una, `snapshot.sql` tiene que dar lo mismo que en el punto 4.
 
-Por qué este orden:
+**Publicación**
+7. Aplicar `20261222090000_void_attention_cents.sql`. Verificar: la definición contiene `v_total_cents`, el propietario es `postgres` y los permisos son `{postgres=X/postgres,service_role=X/postgres}`.
+8. Fusionar el PR #31 con *merge commit* y esperar el deploy de producción. Verificar sin escribir datos:
+   - el inicio y `/login` cargan;
+   - `/register` muestra el alta sin casilla de términos, y `/terminos` lleva al inicio;
+   - `create-tenant` con cuerpo vacío responde 400;
+   - `log-service` y `void-attention` sin sesión responden 401;
+   - el dueño y un barbero de La Barbería entran y ven sus paneles.
+9. Aplicar `20261223090000_signup_hourly_cap.sql`, solo después del punto 8. Verificar que el trigger existe y que la función no es invocable por `anon` ni `authenticated`.
+10. Aplicar P-2 según el procedimiento privado. Verificar que la caja del barbero sigue mostrando los servicios.
+11. `20261222110000_trial_15_days_new_tenants.sql`: solo con autorización comercial.
+12. `baseline.sql` igual a T0, salvo la actividad real. Observar la primera atención real: reparto y cuarta atención al 100 % para el barbero.
 
-- **3 después de 2.** El servidor anterior, si el tope rechaza un alta y además
-  falla el borrado de la cuenta recién creada, deja una cuenta sin barbería y
-  sin referencia de soporte. El servidor nuevo responde 429, o 500 con una
-  referencia marcada en la cuenta (`test-create-tenant-transport.mjs`). Por la
-  misma razón, **al revertir se quita el tope antes de volver al código anterior**.
-- **1 y 2 juntos, en la ventana.** La función nueva tiene la misma firma, los
-  mismos permisos (solo `service_role`) y devuelve lo mismo, así que el código
-  anterior puede usarla. Con importes enteros y porcentajes como los de La
-  Barbería (50 % y 100 %), los dos cálculos dan el mismo resultado
-  (`test-void-attention-sql.mjs`, escenario "La Barbería (pesos enteros)"). Se aplican
-  sin anulaciones en el medio, para que todo lo posterior use el mismo cálculo.
-- **4 aparte.** Cambia solo lecturas. Se aplica y se verifica por separado
-  para que, si algo falla, se sepa qué lo causó.
-- **5 solo con autorización.** Cambia el valor por defecto para altas nuevas.
-  No toca a las barberías existentes.
+Tiempo estimado: de 45 a 60 minutos, más la observación de la primera atención.
 
-## Paso a paso
+## Lista para revertir (en orden inverso, solo lo aplicado)
 
-**0. Preparación (sin cambios en producción)**
-- Ventana sin actividad: fuera del horario de La Barbería y sin turnos
-  abiertos. Si hay un turno abierto, coordinar antes con el dueño. No se cierra
-  ningún turno desde la base.
-- Respaldo: en Supabase → Database → Backups, confirmar que existe uno de las
-  últimas 24 horas. Si el plan no tiene respaldos descargables, hacer
-  `supabase db dump --data-only` y `supabase db dump` (schema) con la
-  contraseña de la base. Ninguna migración modifica datos: el respaldo cubre
-  un error humano, no un paso previsto.
-- Línea base: correr `snapshot.sql` (y la foto privada de P-2) y guardar el
-  resultado. Anotar la hora T0, el deploy publicado de Netlify y los totales de
-  La Barbería (atenciones, turnos abiertos, suma de ganancias).
-- Ensayo: cada migración con `BEGIN; ... ROLLBACK;`. Después de cada una,
-  `snapshot.sql` tiene que dar exactamente la línea base.
-
-**1. Anulación en centavos.** Aplicar como una sola consulta. Verificar:
-`pg_get_functiondef` contiene `v_total_cents`, y permisos `service_role=X` solamente.
-
-**2. Código.** Fusionar el PR y esperar el deploy de producción. Verificar sin
-escribir datos: inicio, `/login`, `/register` (sin casilla de términos mientras
-no estén aprobados), `create-tenant` con cuerpo vacío → 400,
-`log-service` y `void-attention` sin sesión → 401. Ingreso real del dueño y de
-un barbero de La Barbería, solo lectura de paneles.
-
-**3. Tope de altas.** Aplicar. Verificar que el trigger existe y que la
-función no es invocable por `anon` ni `authenticated`.
-
-**4. P-2.** Según el procedimiento privado. Verificar que la caja del barbero
-sigue mostrando los servicios.
-
-**5. Prueba de 15 días.** Solo con autorización.
-
-**6. Después.** Mirar la primera atención real de La Barbería: totales y
-reparto como antes (cuarta atención al 100 % para el barbero).
-
-Tiempo estimado de intervención: 45 a 60 minutos, más la observación de la
-primera atención real.
-
-## Reversión
-
-En orden inverso, solo lo aplicado:
-
-1. `revert-trial-15-days.sql` (si se aplicó 5). Las barberías creadas con 15
-   días conservan su fecha.
+1. `revert-trial-15-days.sql`. Las altas creadas con 15 días conservan su fecha.
 2. P-2: su reversión privada.
-3. `revert-signup-hourly-cap.sql`. **Siempre antes de volver al código anterior.**
-4. Código: Netlify → Deploys → publicar el deploy anterior. Es inmediato y no
-   requiere tocar git.
-5. `revert-void-attention-cents.sql`.
+3. `revert-signup-hourly-cap.sql`. **Siempre antes de volver al código anterior**: el servidor anterior, si el tope rechaza un alta y además falla el borrado de la cuenta, deja una cuenta sin referencia de soporte.
+4. Código: en Netlify → Deploys, publicar el deploy anterior anotado en el punto 4 (hoy `6b2928512fc0ed5f2be0f849`). Es inmediato.
+5. Anulación: ejecutar el `restore_sql` guardado en el punto 5.
+6. `snapshot.sql` igual a T0 (huella, propietario y permisos).
+7. `interval-check.sql` con T0: guardar la lista de lo registrado mientras tanto. No se deshace nada, porque el código anterior usa las mismas columnas.
 
-Después de revertir, `snapshot.sql` tiene que coincidir con la línea base.
+## Por qué este orden
 
-**Operaciones reales hechas mientras tanto.** Ningún componente cambia
-columnas ni tablas: lo que el código nuevo registró (turnos, atenciones,
-productos, anulaciones) lo lee igual el código anterior y no se deshace. Las
-altas de barberías del intervalo quedan creadas. Para revisarlas, listar las
-filas con `created_at >= T0` en `appointments`, `shifts`, `voided_attentions`
-y `tenants`, y conservar esa lista junto con la hora de la reversión.
+- **Tope después del servidor nuevo, y antes que el código al revertir:** ver el punto 3 de la reversión.
+- **Anulación en centavos y código juntos, en la ventana:** la función nueva tiene la misma firma, los mismos permisos y la misma respuesta. Con importes enteros y 50 % / 100 % da lo mismo que la anterior: escenario «La Barbería (pesos enteros)» de `test-void-attention-sql.mjs`. Se aplican sin anulaciones en el medio.
+- **P-2 aparte:** solo cambia lecturas. Se aplica y se verifica por separado.

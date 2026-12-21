@@ -7,8 +7,11 @@
 //      BEGIN ... ROLLBACK, queda aplicado igual (hallazgo de OpenAI sobre P-2).
 //   3. Ensayo: cada migración dentro de BEGIN ... ROLLBACK no deja rastro.
 //   4. Aplicación definitiva atómica: si una sentencia falla, no queda nada.
-//   5. Aplicación en el orden del procedimiento y reversión en orden inverso con
-//      scripts/release/revert-*.sql: la foto vuelve a ser idéntica a la inicial.
+//   5. Aplicación en el orden del procedimiento y reversión en orden inverso: la
+//      foto vuelve a ser idéntica a la inicial. La función de anulación se
+//      restaura con la copia exacta tomada en T0 (capture-void-attention.sql, R-8):
+//      en producción se aplicó sin los comentarios del archivo de migración, así
+//      que volver a aplicar ese archivo no reproduce su huella.
 //   PGTEST_URL=postgres://... node scripts/test-release-rehearsal-sql.mjs
 import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
@@ -20,13 +23,15 @@ const read = f => readFileSync(new URL(f, import.meta.url), 'utf8')
 const SCHEMA = read('./support/void-attention-schema.sql')
 const PRODUCTION_VOID = read('../supabase/migrations/20261206000000_owner_void_attention.sql')
 const SNAPSHOT = read('./release/snapshot.sql')
+const CAPTURE = read('./release/capture-void-attention.sql')
+// Así se aplicó la anulación en producción: el mismo SQL sin las líneas de comentario.
+const PRODUCTION_VOID_AS_APPLIED = PRODUCTION_VOID.split('\n').filter(l => !/^\s*--/.test(l)).join('\n')
 const M = {
   void: read('../supabase/migrations/20261222090000_void_attention_cents.sql'),
   cap: read('../supabase/migrations/20261223090000_signup_hourly_cap.sql'),
   trial: read('../supabase/migrations/20261222110000_trial_15_days_new_tenants.sql'),
 }
 const REVERT = {
-  void: read('./release/revert-void-attention-cents.sql'),
   cap: read('./release/revert-signup-hourly-cap.sql'),
   trial: read('./release/revert-trial-15-days.sql'),
 }
@@ -50,7 +55,7 @@ async function productionState() {
     RETURN NEW;
   END; $$;
   CREATE TRIGGER trigger_set_trial_end BEFORE INSERT ON public.tenants FOR EACH ROW EXECUTE FUNCTION public.set_trial_end();`)
-  await db.query(PRODUCTION_VOID) // ya aplicada en producción (trae su propio BEGIN/COMMIT)
+  await db.query(PRODUCTION_VOID_AS_APPLIED) // ya aplicada en producción (trae su propio BEGIN/COMMIT)
   return snap()
 }
 
@@ -58,7 +63,12 @@ let n = 0
 const ok = name => { n++; console.log('  ✓', name) }
 const S0 = await productionState()
 const s0 = byName(S0)
+// T0: copia exacta de la función vigente (se guarda en privado, no en el repositorio).
+const [{ restore_sql: RESTORE_VOID }] = (await db.query(CAPTURE)).rows
 assert.ok(s0['function:void_attention'], 'la función vigente existe')
+// Huella de producción leída el 21/12 (pg_get_functiondef): la base simulada es idéntica.
+assert.equal(s0['function:void_attention'].definition_md5, 'cf90a5f153a74fe8e538339bc48a7584')
+assert.equal(s0['function:void_attention'].owner, 'postgres')
 assert.equal(s0['default:tenants.trial_days'].definition_md5, '14')
 assert.ok(!s0['function:enforce_signup_hourly_cap'] && !s0['trigger:trg_signup_hourly_cap'])
 
@@ -117,10 +127,32 @@ ok('Aplicación en orden: centavos (mismos permisos), tope (no expuesto), 15 dí
 // Reversión en orden inverso: la foto vuelve exactamente a la de producción.
 await db.query(REVERT.trial)
 await db.query(REVERT.cap)
-await db.query(REVERT.void)
-assert.deepEqual(await snap(), S0, 'reversión completa: foto idéntica a la inicial')
+await db.query(RESTORE_VOID)
+assert.deepEqual(await snap(), S0, 'reversión completa: foto idéntica a la inicial (huella, propietario y permisos)')
 assert.equal((await db.query(`select trial_days from tenants where slug = 'nueva'`)).rows[0].trial_days, 15, 'el alta hecha con 15 días conserva su fecha')
-ok('Reversión en orden inverso con scripts/release: foto idéntica, sin tocar datos')
+ok('Reversión en orden inverso con la copia de T0: misma huella, propietario y permisos, sin tocar datos')
+
+// R-8, reproducción: volver a aplicar la función del archivo de migración no
+// devuelve la huella de producción (difiere en comentarios).
+await db.query(M.void)
+await db.query(PRODUCTION_VOID.slice(PRODUCTION_VOID.indexOf('CREATE OR REPLACE FUNCTION'), PRODUCTION_VOID.lastIndexOf('COMMIT;')))
+assert.equal(byName(await snap())['function:void_attention'].definition_md5, 'c20fa907041689e1935f9d9c12a441c6')
+assert.notDeepEqual(await snap(), S0)
+await db.query(RESTORE_VOID)
+assert.deepEqual(await snap(), S0)
+ok('Reproducido R-8: el archivo de migración deja otra huella (c20fa907…); la copia de T0 vuelve a cf90a5f…')
+
+// Propietario y permisos distintos al revertir (por ejemplo, un permiso agregado a
+// mano): la copia de T0 los deja exactamente como estaban.
+await db.query(M.void)
+await db.query(`DO $$ BEGIN IF NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'otro_dueno') THEN CREATE ROLE otro_dueno; END IF; END $$;
+  GRANT CREATE ON SCHEMA public TO otro_dueno;
+  ALTER FUNCTION public.void_attention(uuid,uuid,text) OWNER TO otro_dueno;
+  GRANT EXECUTE ON FUNCTION public.void_attention(uuid,uuid,text) TO anon, authenticated;`)
+assert.notDeepEqual(await snap(), S0)
+await db.query(RESTORE_VOID)
+assert.deepEqual(await snap(), S0, 'propietario postgres y permisos {postgres, service_role} otra vez')
+ok('La copia de T0 restaura también propietario y permisos aunque hayan cambiado')
 
 await db.end()
 console.log(`release rehearsal SQL: ${n} escenarios OK`)
