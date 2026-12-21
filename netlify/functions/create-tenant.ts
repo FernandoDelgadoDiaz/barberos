@@ -1,4 +1,5 @@
 import { createClient } from '@supabase/supabase-js'
+import { validateRegistrationSetup } from '../../src/utils/registrationSetup.ts'
 
 const supabaseUrl = process.env.SUPABASE_URL!
 const supabaseServiceKey = process.env.SUPABASE_SERVICE_ROLE_KEY!
@@ -14,6 +15,7 @@ interface RequestBody {
   primary_color?: string
   secondary_color?: string
   contact_phone?: string
+  setup?: unknown
 }
 
 interface TenantInsert {
@@ -32,6 +34,8 @@ interface TenantInsert {
   }
   is_active: boolean
   contact_phone?: string | null
+  opening_time?: string
+  closing_time?: string
 }
 
 interface NetlifyFunctionEvent {
@@ -115,6 +119,14 @@ export const handler = async (event: NetlifyFunctionEvent) => {
       }
     }
 
+    // Validate the optional new registration contract BEFORE creating any auth user.
+    // Legacy clients retain the previous create-only behavior.
+    const validated = body.setup === undefined ? null : validateRegistrationSetup(body.setup)
+    if (validated && !validated.ok) {
+      return { statusCode: 400, headers, body: JSON.stringify({ error: validated.error }) }
+    }
+    const setup = validated?.ok ? validated.value : null
+
     // Check if slug already exists
     const { data: existingTenant, error: slugError } = await supabase
       .from('tenants')
@@ -169,7 +181,8 @@ export const handler = async (event: NetlifyFunctionEvent) => {
         name: body.barberia_name,
         primary_color: body.primary_color || '#1a1a2e',
         secondary_color: body.secondary_color || '#C8A97E',
-        commission_rules: defaultCommissionRules,
+        commission_rules: setup?.commission_rules ?? defaultCommissionRules,
+        ...(setup ? { opening_time: setup.opening_time, closing_time: setup.closing_time } : {}),
         is_active: true,
         contact_phone: body.contact_phone || null
       }
@@ -201,6 +214,7 @@ export const handler = async (event: NetlifyFunctionEvent) => {
         user_id: userId,
         role: 'owner' as const,
         display_name: body.owner_name,
+        ...(setup ? { works_as_barber: setup.owner_mode !== 'manager', earning_mode: setup.owner_mode === 'barber_owner100' ? 'owner_100' : 'tenant_rules' } : {}),
         is_active: true
       }
 
@@ -220,8 +234,8 @@ export const handler = async (event: NetlifyFunctionEvent) => {
         }
       }
 
-      // 4. Create default services
-      const servicesInsert = defaultServices.map(service => ({
+      // 4. Create only the new tenant’s selected services (legacy: default services)
+      const servicesInsert = (setup?.services ?? defaultServices).map(service => ({
         tenant_id: tenantId,
         name: service.name,
         base_price: service.base_price,
@@ -236,7 +250,7 @@ export const handler = async (event: NetlifyFunctionEvent) => {
       if (servicesError) {
         console.error('Services create error:', servicesError)
         // Rollback: delete profile, tenant, and auth user
-        await supabase.from('profiles').delete().eq('user_id', userId)
+        await supabase.from('profiles').delete().eq('user_id', userId).eq('tenant_id', tenantId)
         await supabase.from('tenants').delete().eq('id', tenantId)
         await supabase.auth.admin.deleteUser(userId)
         return {
@@ -285,3 +299,4 @@ export const handler = async (event: NetlifyFunctionEvent) => {
     }
   }
 }
+

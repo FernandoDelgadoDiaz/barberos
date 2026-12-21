@@ -1,0 +1,50 @@
+.reg-setup{min-height:100vh;display:grid;place-items:start center;background:#f4f6fa;padding:clamp(12px,4vw,36px);color:#122039;font:15px/1.5 system-ui,sans-serif}
+.reg-setup *{box-sizing:border-box}
+.reg-shell{width:min(100%,540px);background:#fff;border:1px solid #e1e6ee;border-radius:22px;padding:clamp(20px,5vw,36px);box-shadow:0 18px 56px #172c4a0a}
+.reg-header,.reg-item-heading{display:flex;align-items:center;justify-content:space-between;gap:12px}
+.reg-brand{font-weight:850;font-size:21px;display:flex;align-items:center;gap:10px;letter-spacing:-.04em;color:#13233e}
+.reg-logo{display:block;object-fit:cover;border-radius:10px;width:36px;height:36px}
+.reg-progress-label{font-weight:650;color:#526279;font-size:12px;white-space:nowrap}
+.reg-progress{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:7px;margin:26px 0 20px}
+.reg-progress>div{display:grid;gap:6px;color:#64748b;text-align:center}
+.reg-progress span{height:5px;border-radius:8px;background:#dce3ed}
+.reg-progress .reg-reached span{background:#2563eb}
+.reg-progress [aria-current=step] small{color:#1d4ed8;font-weight:750}
+.reg-progress small{font-size:11px}
+.reg-setup h1{font-size:clamp(25px,6vw,34px);line-height:1.17;margin:0 0 9px;font-weight:800;letter-spacing:-.04em}
+.reg-setup h2{font-size:18px;font-weight:750;margin:24px 0 12px}
+.reg-intro{margin:0 0 24px;color:#506074}
+.reg-fields{display:grid;gap:17px}
+.reg-fields label:not(.reg-choice):not(.reg-check){display:grid;gap:6px;font-size:14px;font-weight:650;color:#1d2d44;min-width:0}
+.reg-fields input:not([type=radio]):not([type=checkbox]),.reg-output{display:block;width:100%;min-width:0;min-height:46px;padding:10px 12px;border:1px solid #cbd5e1;border-radius:10px;color:#0f172a;background:#fff;font:16px system-ui,sans-serif}
+.reg-setup input:focus-visible,.reg-setup button:focus-visible,.reg-setup a:focus-visible{outline:3px solid #93c5fd;outline-offset:2px}
+.reg-setup input[type=radio],.reg-setup input[type=checkbox]{accent-color:#2563eb;width:20px;height:20px;flex:none;margin:2px 0 0}
+.reg-two{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px}
+.reg-setup fieldset{min-inline-size:0;padding:0;border:0;margin:0;display:grid;gap:9px}
+.reg-setup legend{font-size:14px;font-weight:700;margin-bottom:8px}
+.reg-choice,.reg-check{display:flex;align-items:flex-start;gap:10px;font-size:14px;cursor:pointer}
+.reg-choice{border:1px solid #dbe3ee;border-radius:12px;padding:12px}
+.reg-choice:has(input:checked){background:#eff6ff;border-color:#2563eb}
+.reg-choice strong,.reg-choice small{display:block}
+.reg-choice small,.reg-hint,.reg-item small{color:#526279;font-size:13px;line-height:1.45}
+.reg-hint{margin:0}
+.reg-item{display:grid;gap:12px;border:1px solid #e0e7f0;border-radius:14px;padding:14px;background:#f8fafc}
+.reg-item-heading strong{font-weight:700}
+.reg-output{background:#eaf0f8;font-weight:750}
+.reg-split{height:10px;border-radius:99px;overflow:hidden;background:#a5b4fc}
+.reg-split span{height:100%;display:block;background:#2563eb}
+.reg-info{border-radius:12px;padding:14px;background:#eff6ff;color:#244367;font-size:14px;overflow-wrap:anywhere;margin:0}
+.reg-info p,.reg-info ul{margin:7px 0}
+.reg-info ul{padding-left:20px}
+.reg-info a,.reg-setup footer a{color:#1d4ed8;font-weight:700}
+.reg-primary,.reg-outline{border-radius:11px;width:100%;min-height:48px;padding:10px 14px;font:700 15px system-ui,sans-serif;cursor:pointer}
+.reg-primary{border:0;background:#1d4ed8;color:#fff}
+.reg-outline{border:1px solid #b8c6d7;color:#1d3c65;background:#fff}
+.reg-actions{display:grid;gap:9px;margin-top:24px}
+.reg-text-button{padding:5px 0;border:0;background:transparent;color:#1d4ed8;font:650 13px system-ui,sans-serif;cursor:pointer;text-align:left}
+.reg-setup button:disabled{opacity:.6;cursor:not-allowed}
+.reg-error{border:1px solid #fecaca;border-radius:10px;background:#fef2f2;padding:12px;color:#991b1b;font-weight:600}
+.reg-setup footer{border-top:1px solid #e2e8f0;text-align:center;margin-top:25px;padding-top:16px;color:#526279;font-size:14px}
+.reg-done{background:#dcfce7;color:#166534;width:58px;height:58px;display:grid;place-items:center;font-size:30px;font-weight:bold;border-radius:50%;margin:25px 0 15px}
+.reg-guide{padding-left:20px;margin:0 0 24px;display:grid;gap:10px;color:#334155}
+@media(max-width:360px){.reg-two{grid-template-columns:1fr}.reg-shell{padding:18px}.reg-progress small{font-size:10px}}
