@@ -2,7 +2,7 @@
 // Supports only the query-builder surface the tests exercise.
 import { randomUUID } from 'node:crypto'
 
-export const db = { tables: {}, users: {}, failInsertOn: null, throwInsertOn: null, failDeleteOn: null, throwDeleteOn: null, failAuthDelete: false, authUsers: {}, passwordUpdates: [], rpcCalls: [], rpcResult: null }
+export const db = { tables: {}, users: {}, failInsertOn: null, throwInsertOn: null, failDeleteOn: null, throwDeleteOn: null, failAuthDelete: false, loseResponseOn: null, authUsers: {}, passwordUpdates: [], rpcCalls: [], rpcResult: null }
 
 export function resetDb(seed) {
   db.tables = structuredClone(seed.tables)
@@ -12,6 +12,7 @@ export function resetDb(seed) {
   db.failDeleteOn = null // delete returns { error } (cleanup failure)
   db.throwDeleteOn = null
   db.failAuthDelete = false
+  db.loseResponseOn = null // 'auth' or a table: the write happens, then the call throws (lost response)
   db.authUsers = structuredClone(seed.authUsers || {})
   db.passwordUpdates = []
   db.rpcCalls = []
@@ -35,8 +36,10 @@ class Query {
     if (this.mode === 'insert') {
       if (db.failInsertOn === this.table) return { data: null, error: { message: `forced failure on ${this.table}` } }
       if (db.throwInsertOn === this.table) throw new Error(`forced exception on ${this.table}`)
-      const inserted = this.rows.map(r => ({ id: randomUUID(), ...structuredClone(r) }))
+      const stamp = this.table === 'tenants' ? { created_at: new Date().toISOString() } : {}
+      const inserted = this.rows.map(r => ({ id: randomUUID(), ...stamp, ...structuredClone(r) }))
       this.rowsOf().push(...inserted)
+      if (db.loseResponseOn === this.table) throw new Error(`response lost after insert on ${this.table}`)
       return { data: this.single_ ? inserted[0] : inserted, error: null }
     }
     const matched = this.rowsOf().filter(r => this.filters.every(f => f(r)))
@@ -65,15 +68,18 @@ export function createClient() {
       getUser: async token => db.users[token] ? { data: { user: db.users[token] }, error: null } : { data: { user: null }, error: { message: 'bad token' } },
       admin: {
         createUser: async attrs => {
+          if (db.loseResponseOn === 'auth-before') throw new Error('network failure before auth createUser')
           if (Object.values(db.authUsers).some(u => u.email === attrs.email)) {
-            return { data: { user: null }, error: { message: 'email exists' } }
+            return { data: { user: null }, error: { message: 'A user with this email address has already been registered', status: 422, code: 'email_exists' } }
           }
-          const id = randomUUID()
+          const id = attrs.id ?? randomUUID()
           db.authUsers[id] = { id, email: attrs.email, email_confirm: attrs.email_confirm, user_metadata: structuredClone(attrs.user_metadata), app_metadata: structuredClone(attrs.app_metadata ?? {}) }
+          if (db.loseResponseOn === 'auth') throw new Error('response lost after auth createUser')
           return { data: { user: db.authUsers[id] }, error: null }
         },
         deleteUser: async id => {
           if (db.failAuthDelete) return { data: null, error: { message: 'forced auth delete failure' } }
+          if (!db.authUsers[id]) return { data: null, error: { message: 'User not found', status: 404, code: 'user_not_found' } }
           delete db.authUsers[id]
           return { data: {}, error: null }
         },

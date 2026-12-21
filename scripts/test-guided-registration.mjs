@@ -107,7 +107,7 @@ await run('Reject duplicate slug without any write', async () => {
   noWrites()
 })
 await run('Reject duplicate email without altering existing user', async () => {
-  assert.equal((await call({...request,owner_email:'existing@example.invalid'})).statusCode,500)
+  assert.equal((await call({...request,owner_email:'existing@example.invalid'})).statusCode,409, 'correo ya registrado: 409 con guía, no 500')
   noWrites()
 })
 for (const table of ['tenants','profiles','services_catalog']) {
@@ -235,6 +235,62 @@ await run('A retry after a failed signup succeeds with the same slug and email',
   noWrites()
   db.throwInsertOn=null
   await success(setup)
+})
+// P-3 (2ª auditoría): la escritura se guarda pero la respuesta se pierde (excepción
+// DESPUÉS de escribir). El servidor asigna los ids antes de escribir, así que la
+// limpieza los conoce aunque la respuesta nunca llegue.
+for (const step of ['auth', 'tenants', 'profiles', 'services_catalog']) {
+  await run('Respuesta perdida después de guardar en '+step+': no queda nada y el reintento funciona', async () => {
+    db.loseResponseOn = step
+    const res = await call(request)
+    assert.equal(res.statusCode, 500)
+    assert.match(JSON.parse(res.body).error, /No se guardó nada/)
+    noWrites()
+    db.loseResponseOn = null
+    await success(setup)
+  })
+}
+await run('Excepción ANTES de crear la cuenta: la limpieza tolera que no exista y el reintento funciona', async () => {
+  db.loseResponseOn = 'auth-before'
+  const res = await call(request)
+  assert.equal(res.statusCode, 500)
+  assert.match(JSON.parse(res.body).error, /No se guardó nada/)
+  noWrites()
+  db.loseResponseOn = null
+  await success(setup)
+})
+await run('Cada intento queda identificado por el servidor (ids previos a la escritura)', async () => {
+  const { tenant, profile } = await success(setup)
+  const meta = db.authUsers[profile.user_id].app_metadata
+  assert.match(meta.signup_attempt_id, /^[0-9a-f-]{36}$/)
+  assert.equal(meta.signup_tenant_id, tenant.id, 'la cuenta apunta a su barbería por id')
+})
+await run('Resultado incierto: soporte con código, sin borrar por correo ni por enlace', async () => {
+  db.loseResponseOn = 'auth'
+  db.failAuthDelete = true
+  const res = await call(request)
+  assert.equal(res.statusCode, 500)
+  const body = JSON.parse(res.body)
+  assert.match(body.error, /soporte/)
+  assert.match(body.reference, /^[0-9a-f-]{36}$/, 'código del intento para soporte')
+  const left = Object.values(db.authUsers).filter(u => u.email === request.owner_email)
+  assert.equal(left.length, 1)
+  assert.equal(left[0].app_metadata.signup_attempt_id, body.reference, 'el código identifica exactamente la cuenta incompleta')
+  // Reintento con el mismo correo: guía clara (409), y no se borra nada por coincidencia.
+  db.loseResponseOn = null
+  db.failAuthDelete = false
+  const retry = await call(request)
+  assert.equal(retry.statusCode, 409)
+  assert.match(JSON.parse(retry.body).error, /correo.*soporte|soporte.*correo/s)
+  assert.equal(Object.values(db.authUsers).filter(u => u.email === request.owner_email).length, 1, 'la cuenta existente no se tocó')
+  assert.equal(db.tables.tenants.length, seed.tables.tenants.length)
+  delete db.authUsers[left[0].id]
+})
+await run('Correo ya registrado (cuenta ajena): 409 en castellano y nada borrado', async () => {
+  const res = await call({ ...request, owner_email: 'existing@example.invalid' })
+  assert.equal(res.statusCode, 409)
+  assert.doesNotMatch(JSON.parse(res.body).error, /already|Failed/)
+  noWrites()
 })
 // P-6: verificación del correo del dueño nuevo, apagada por defecto.
 await run('Sin OWNER_EMAIL_VERIFICATION el alta queda como hoy: correo confirmado', async () => {
