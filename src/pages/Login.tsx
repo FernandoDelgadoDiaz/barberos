@@ -74,7 +74,7 @@ export function Login() {
           <div style={{ marginBottom: '32px', textAlign: 'center' }}>
             <div style={{ display: 'flex', justifyContent: 'center', marginBottom: '24px' }}>
               <span style={{ fontFamily: 'Syne, sans-serif', fontWeight: 700, fontSize: '20px', color: '#1E2A3A' }}>
-                Aliada Barberías
+                Barberos
               </span>
             </div>
 
@@ -88,7 +88,7 @@ export function Login() {
             ) : (
               <>
                 <h1 style={{ fontSize: '24px', fontFamily: 'Syne, sans-serif', fontWeight: 700, color: '#1E2A3A', marginBottom: '8px' }}>
-                  Aliada Barberías
+                  Barberos
                 </h1>
                 <p style={{ color: '#aaa' }}>Sistema de gestión para barberías</p>
               </>
@@ -188,7 +188,7 @@ export function Login() {
 
         <div style={{ marginTop: '24px', textAlign: 'center' }}>
           <p style={{ color: '#aaa', fontSize: '14px' }}>
-            © {new Date().getFullYear()} Aliada Barberías • Sistema de gestión profesional
+            © {new Date().getFullYear()} Barberos • Sistema de gestión profesional
           </p>
         </div>
       </div>

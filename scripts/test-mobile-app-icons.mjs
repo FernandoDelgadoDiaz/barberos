@@ -21,7 +21,7 @@ for (const [file, side] of entries) {
 assert.equal(manifest.id, '/')
 assert.equal(manifest.scope, '/')
 assert.equal(manifest.start_url, '/')
-assert.equal(manifest.short_name, 'BarberOS')
+assert.equal(manifest.short_name, 'Barberos')
 assert.equal(manifest.display, 'standalone')
 assert.equal(manifest.lang, 'es-AR')
 for (const name of ['icon-192.png', 'icon-512.png', 'icon-maskable-512.png']) {

@@ -8,7 +8,7 @@ type Section = { title: string; body: string[] }
 
 const TERMS: Section[] = [
   { title: '1. Quién presta el servicio', body: [
-    'Aliada Barberías es un sistema en línea de gestión para barberías, prestado por [RAZÓN SOCIAL O NOMBRE DEL RESPONSABLE], CUIT [CUIT], con domicilio en [DOMICILIO] (en adelante, "el prestador"). Contacto: [CORREO DE CONTACTO].',
+    'Barberos es un sistema en línea de gestión para barberías, prestado por [RAZÓN SOCIAL O NOMBRE DEL RESPONSABLE], CUIT [CUIT], con domicilio en [DOMICILIO] (en adelante, "el prestador"). Contacto: [CORREO DE CONTACTO].',
   ] },
   { title: '2. Alta y cuenta', body: [
     'Quien registra la barbería declara tener facultades para hacerlo y que los datos que carga son verdaderos.',

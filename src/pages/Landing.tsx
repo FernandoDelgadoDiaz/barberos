@@ -192,7 +192,7 @@ const Landing = () => {
           {/* Logo */}
           <div style={{ display: 'flex', alignItems: 'center', gap: '10px' }}>
             <div style={{ width: '26px', height: '26px', backgroundColor: '#E63030', borderRadius: '5px', flexShrink: 0 }} />
-            <span style={{ color: '#ffffff', fontWeight: 700, fontSize: '17px', whiteSpace: 'nowrap' }}>Aliada Barberías</span>
+            <span style={{ color: '#ffffff', fontWeight: 700, fontSize: '17px', whiteSpace: 'nowrap' }}>Barberos</span>
           </div>
 
           {/* Desktop links */}
@@ -917,7 +917,7 @@ const Landing = () => {
           <div style={{ display: 'flex', alignItems: 'flex-start', gap: '12px', marginBottom: '48px' }}>
             <div style={{ width: '26px', height: '26px', backgroundColor: '#E63030', borderRadius: '5px', flexShrink: 0, marginTop: '2px' }} />
             <div>
-              <div style={{ color: '#ffffff', fontWeight: 700, fontSize: '17px', marginBottom: '4px' }}>Aliada Barberías</div>
+              <div style={{ color: '#ffffff', fontWeight: 700, fontSize: '17px', marginBottom: '4px' }}>Barberos</div>
               <div style={{ color: '#444', fontSize: '13px' }}>Sistema de gestión profesional para barberías.</div>
             </div>
           </div>
@@ -964,7 +964,7 @@ const Landing = () => {
           </div>
 
           <div style={{ borderTop: '1px solid #1a1a1a', paddingTop: '24px', textAlign: 'center' }}>
-            <p style={{ color: '#2a2a2a', fontSize: '13px', margin: 0 }}>© 2026 Aliada Barberías</p>
+            <p style={{ color: '#2a2a2a', fontSize: '13px', margin: 0 }}>© 2026 Barberos</p>
           </div>
         </div>
       </footer>

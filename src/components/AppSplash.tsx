@@ -13,7 +13,7 @@ export function AppSplash({ error = null }: Props) {
   return (
     <div data-testid="app-splash" style={{ minHeight: '100dvh', display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'center', gap: '16px', background: '#F8FAFC', padding: '24px', boxSizing: 'border-box', fontFamily: 'Space Grotesk, sans-serif', textAlign: 'center' }}>
       <style>{'@keyframes app-splash-spin { to { transform: rotate(360deg) } }'}</style>
-      <div style={{ fontFamily: 'Syne, sans-serif', fontWeight: 700, fontSize: '22px', color: '#0F172A' }}>BarberOS</div>
+      <div style={{ fontFamily: 'Syne, sans-serif', fontWeight: 700, fontSize: '22px', color: '#0F172A' }}>Barberos</div>
       {error ? (
         <>
           <p style={{ margin: 0, fontSize: '14px', color: '#475569', maxWidth: '300px', lineHeight: 1.45 }}>

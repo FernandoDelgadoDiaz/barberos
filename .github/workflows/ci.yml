@@ -42,6 +42,7 @@ jobs:
       - run: node scripts/test-barber-products-optional.mjs
       - run: node scripts/test-supabase-proxy.mjs
       - run: node --import ./scripts/support/supabase-memory-loader.mjs scripts/test-guided-registration.mjs
+      - run: node scripts/test-brand.mjs
       - run: node scripts/test-access-state.mjs
         env:
           TZ: America/Argentina/Rio_Gallegos

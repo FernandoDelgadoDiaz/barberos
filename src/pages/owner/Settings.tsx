@@ -492,7 +492,7 @@ export function Settings() {
               )}
             </div>
             <p className="premium-cover-hint">
-              JPG, PNG o fotos compatibles con tu celular. Máximo 10 MB; BarberOS las optimiza antes de subirlas. La portada se puede ver en el panel y su archivo tiene una URL pública.
+              JPG, PNG o fotos compatibles con tu celular. Máximo 10 MB; Barberos las optimiza antes de subirlas. La portada se puede ver en el panel y su archivo tiene una URL pública.
             </p>
             {coverUrl && (
               <div className="premium-cover-position">

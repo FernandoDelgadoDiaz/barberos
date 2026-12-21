@@ -1,7 +1,7 @@
 {
   "id": "/",
-  "name": "BarberOS · Gestión para barberías",
-  "short_name": "BarberOS",
+  "name": "Barberos · Gestión para barberías",
+  "short_name": "Barberos",
   "description": "Administrá tu barbería, servicios y resultados desde el celular.",
   "lang": "es-AR",
   "start_url": "/",
