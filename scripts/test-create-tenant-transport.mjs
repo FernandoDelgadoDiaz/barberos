@@ -12,6 +12,8 @@ const BASE = 'http://supabase.fake'
 process.env.SUPABASE_URL = BASE
 process.env.SUPABASE_SERVICE_ROLE_KEY = 'transport-test-only'
 delete process.env.OWNER_EMAIL_VERIFICATION
+// Espera de la segunda verificación (P-3). En producción vale el valor por defecto.
+process.env.SIGNUP_RECHECK_DELAY_MS = '200'
 
 // ── Backend falso: PostgREST y GoTrue admin, en memoria ──────────────────────
 const S = {}
@@ -19,8 +21,11 @@ const reset = () => {
   S.users = new Map([['existing-user', { id: 'existing-user', email: 'existing@example.invalid', app_metadata: { provider: 'email' }, user_metadata: { name: 'Dueño existente' } }]])
   S.tables = { tenants: [{ id: 'existing', slug: 'existing-shop', name: 'Existente', created_at: '2026-05-01T00:00:00Z' }], profiles: [], services_catalog: [] }
   S.calls = []
-  S.authCreate = 'ok' // ok | lost-after-save | 503-after-save | network-before | 503-before
+  S.authCreate = 'ok' // ok | lost-after-save | 503-after-save | network-before | 503-before | late-save (guarda 50 ms después de cortar)
   S.authGet = 'ok' // ok | network | foreign (la cuenta no tiene la marca del intento)
+  S.authGetSeq = [] // respuestas por GET, en orden (luego vale authGet): 'route-404' = 404 genérico sin código de usuario
+  S.lateWrites = [] // escrituras de Auth que llegan tarde
+  S.lateDelay = 50
   S.authDelete = 'ok' // ok | network
   S.loseAfterInsert = null // tabla: guarda y después pierde la respuesta
 }
@@ -44,7 +49,18 @@ globalThis.fetch = async (input, init = {}) => {
   // GoTrue admin
   if (url.pathname === '/auth/v1/admin/users' && method === 'POST') {
     if (S.authCreate === 'network-before') lost()
+    if (S.authCreate === 'late-save') {
+      // La solicitud llegó a Auth, pero la escritura se hace visible después de que
+      // el cliente ya recibió el error de red (variante 1 de la auditoría).
+      const original = structuredClone(body)
+      S.lateWrites.push(new Promise(r => setTimeout(() => {
+        S.users.set(original.id, { id: original.id, email: original.email, email_confirm: original.email_confirm, app_metadata: original.app_metadata ?? {}, user_metadata: original.user_metadata ?? {} })
+        r()
+      }, S.lateDelay)))
+      lost()
+    }
     if (S.authCreate === '503-before') return json(503, { message: 'upstream unavailable' })
+    if (S.authCreate === '422-validation') return json(422, { code: 'validation_failed', message: 'Unable to validate email address: invalid format' })
     if ([...S.users.values()].some(u => u.email === body.email)) return json(422, { code: 'email_exists', message: 'A user with this email address has already been registered' })
     const user = { id: body.id ?? randomUUID(), email: body.email, email_confirm: body.email_confirm, app_metadata: body.app_metadata ?? {}, user_metadata: body.user_metadata ?? {} }
     S.users.set(user.id, user)
@@ -56,8 +72,10 @@ globalThis.fetch = async (input, init = {}) => {
   if (userPath) {
     const id = decodeURIComponent(userPath[1])
     if (method === 'GET') {
-      if (S.authGet === 'network') lost()
-      if (S.authGet === 'foreign' && S.users.has(id)) return json(200, { ...S.users.get(id), app_metadata: { provider: 'email' } })
+      const mode = S.authGetSeq.length ? S.authGetSeq.shift() : S.authGet
+      if (mode === 'route-404') return json(404, { message: 'Route not found' })
+      if (mode === 'network') lost()
+      if (mode === 'foreign' && S.users.has(id)) return json(200, { ...S.users.get(id), app_metadata: { provider: 'email' } })
       return S.users.has(id) ? json(200, S.users.get(id)) : json(404, { code: 'user_not_found', message: 'User not found' })
     }
     if (method === 'DELETE') {
@@ -139,7 +157,16 @@ const existingIntact = before => {
 }
 
 let n = 0
-const run = async (name, fn) => { reset(); const before = snapshot(); await fn(); existingIntact(before); n++; console.log('  ✓', name) }
+// KEEP_GOING=1 lista todos los escenarios que fallan (para reproducir contra un commit anterior).
+const failed = []
+const run = async (name, fn) => {
+  reset(); const before = snapshot()
+  try { await fn(); existingIntact(before) } catch (err) {
+    if (!process.env.KEEP_GOING) throw err
+    failed.push(name); console.log('  ✗', name, '—', err.message.split('\n')[0]); return
+  }
+  n++; console.log('  ✓', name)
+}
 
 // ── Pruebas de aceptación de la auditoría ───────────────────────────────────
 for (const [mode, label] of [['lost-after-save', 'TypeError de red'], ['503-after-save', 'HTTP 503']]) {
@@ -189,20 +216,91 @@ await run('La cuenta encontrada por id no tiene la marca de este intento: no se 
   assert.match(r.body.reference, /^[0-9a-f-]{36}$/)
   assert.ok(!S.calls.some(c => c.startsWith('DELETE') || c === 'POST /rest/v1/tenants'), 'ni limpieza ni reanudación')
   assert.equal(accountsOf(request.owner_email).length, 1)
+  assert.equal(S.calls.filter(c => c.startsWith('GET /auth/v1/admin/users/')).length, 1, 'una cuenta sin la marca no se vuelve a consultar')
 })
+const gets = () => S.calls.filter(c => c.startsWith('GET /auth/v1/admin/users/')).length
+const supportWithoutPromise = r => {
+  assert.equal(r.status, 500)
+  assert.equal(r.body.reason, 'support')
+  assert.match(r.body.reference, /^[0-9a-f-]{36}$/)
+  assert.doesNotMatch(r.body.error, /No se guardó nada/, 'no asegura que no se guardó nada')
+}
 for (const [mode, label] of [['network-before', 'TypeError antes de llegar'], ['503-before', 'HTTP 503 sin guardar']]) {
-  await run(`Auth no guardó (${label}): se confirma por id que no existe, nada guardado y el reintento funciona`, async () => {
+  // El servidor no puede distinguir este caso de una escritura tardía solo por
+  // las consultas negativas (auditoría OpenAI 9840fec): referencia, nunca "no se guardó nada".
+  await run(`Auth no guardó (${label}): dos consultas negativas no prueban ausencia → referencia; el reintento funciona`, async () => {
     S.authCreate = mode
     const r = await call()
-    assert.equal(r.status, 500)
-    assert.equal(r.body.reason, 'retry')
-    assert.match(r.body.error, /No se guardó nada/)
+    supportWithoutPromise(r)
+    assert.equal(gets(), 2, 'exactamente dos verificaciones')
+    assert.ok(!S.calls.some(c => c.startsWith('DELETE')), 'nada se borra')
     nothingNew()
     S.authCreate = 'ok'
     assert.equal((await call()).status, 200)
     complete()
   })
 }
+
+// ── P-3 · variantes de la auditoría final de OpenAI (9840fec) ──────────────
+await run('Variante 1: Auth guarda tarde y la primera consulta da 404 user_not_found → la segunda confirma y el alta se completa una sola vez', async () => {
+  S.authCreate = 'late-save'
+  const r = await call()
+  await Promise.all(S.lateWrites)
+  assert.equal(r.status, 200, JSON.stringify(r.body))
+  assert.equal(gets(), 2, 'segunda verificación acotada')
+  assert.equal(S.calls.filter(c => c === 'POST /auth/v1/admin/users').length, 1, 'no se vuelve a crear la cuenta')
+  assert.equal(S.calls.filter(c => c === 'POST /rest/v1/tenants').length, 1, 'continúa una sola vez')
+  complete()
+  S.authCreate = 'ok'
+  const again = await call({ ...request, slug: 'other-shop' })
+  assert.equal(again.status, 409)
+  assert.equal(again.body.reason, 'email_taken')
+  complete()
+})
+await run('Variante 1 tardía: la escritura llega después de la segunda consulta → referencia, sin asegurar nada; la cuenta queda marcada para soporte', async () => {
+  S.authCreate = 'late-save'
+  S.lateDelay = 600
+  const r = await call()
+  supportWithoutPromise(r)
+  assert.equal(gets(), 2, 'no más de dos verificaciones')
+  assert.ok(!S.calls.some(c => c.startsWith('DELETE')), 'nada se borra')
+  await Promise.all(S.lateWrites)
+  const [u] = accountsOf(request.owner_email)
+  assert.equal(u.app_metadata.signup_attempt_id, r.body.reference, 'la referencia identifica la cuenta tardía')
+  assert.equal(shopsOf(request.slug).length, 0)
+  S.authCreate = 'ok'
+  const again = await call()
+  assert.equal(again.status, 409)
+  assert.equal(again.body.reason, 'email_taken')
+  assert.equal(accountsOf(request.owner_email).length, 1, 'la cuenta no se tocó')
+})
+await run('Variante 2: guardado, respuesta perdida y GET con 404 genérico («Route not found») → no prueba ausencia; la segunda consulta confirma y completa', async () => {
+  S.authCreate = 'lost-after-save'
+  S.authGetSeq = ['route-404']
+  const r = await call()
+  assert.equal(r.status, 200, JSON.stringify(r.body))
+  assert.equal(gets(), 2)
+  complete()
+})
+await run('Variante 2 persistente: ambas consultas con 404 genérico → referencia, sin borrar ni asegurar nada', async () => {
+  S.authCreate = 'lost-after-save'
+  S.authGet = 'route-404'
+  const r = await call()
+  supportWithoutPromise(r)
+  assert.equal(gets(), 2)
+  assert.ok(!S.calls.some(c => c.startsWith('DELETE')), 'nada se borra')
+  assert.equal(accountsOf(request.owner_email)[0].app_metadata.signup_attempt_id, r.body.reference)
+  assert.equal(shopsOf(request.slug).length, 0)
+})
+await run('422 de validación de Auth: rechazo definitivo, sin verificaciones y "no se guardó nada"', async () => {
+  S.authCreate = '422-validation'
+  const r = await call()
+  assert.equal(r.status, 500)
+  assert.equal(r.body.reason, 'retry')
+  assert.match(r.body.error, /No se guardó nada/)
+  assert.equal(gets(), 0)
+  nothingNew()
+})
 await run('Correo preexistente: 409 con motivo de correo, la cuenta existente queda intacta y no se crea nada', async () => {
   const r = await call({ ...request, owner_email: 'existing@example.invalid' })
   assert.equal(r.status, 409)
@@ -247,4 +345,5 @@ await run('Alta normal con el SDK real', async () => {
   complete()
 })
 
+if (failed.length) { console.log(`create-tenant (SDK real, transporte simulado): ${failed.length} escenarios fallan`); process.exit(1) }
 console.log(`create-tenant (SDK real, transporte simulado): ${n} escenarios OK`)

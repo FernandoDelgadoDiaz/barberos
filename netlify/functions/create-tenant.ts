@@ -100,7 +100,13 @@ export type SignupFailureReason = 'email_taken' | 'slug_taken' | 'rate_limited' 
 const isDefinitiveAuthRejection = (e: unknown) =>
   isAuthApiError(e) && typeof e.status === 'number' && e.status >= 400 && e.status < 500
 
-type AuthCreateCheck = 'ours' | 'absent' | 'unknown'
+/**
+ * 'ours': the account exists with this attempt's mark. 'foreign': an account
+ * with that id exists without the mark. 'inconclusive': anything else. A 404
+ * (even user_not_found) does not prove absence after an uncertain create: the
+ * write may become visible later, so it is never read as "nothing was saved".
+ */
+type AuthCreateCheck = 'ours' | 'foreign' | 'inconclusive'
 
 /**
  * Look the account up by the id the server generated for this attempt, and
@@ -109,13 +115,32 @@ type AuthCreateCheck = 'ours' | 'absent' | 'unknown'
  */
 async function checkCreatedAccount(userId: string, attemptId: string): Promise<AuthCreateCheck> {
   try {
-    const { data, error } = await supabase.auth.admin.getUserById(userId)
-    if (data?.user) return data.user.app_metadata?.signup_attempt_id === attemptId ? 'ours' : 'unknown'
-    if (isAuthApiError(error) && (error.status === 404 || error.code === 'user_not_found')) return 'absent'
-    return 'unknown'
+    const { data } = await supabase.auth.admin.getUserById(userId)
+    if (data?.user) return data.user.app_metadata?.signup_attempt_id === attemptId ? 'ours' : 'foreign'
+    return 'inconclusive'
   } catch {
-    return 'unknown'
+    return 'inconclusive'
   }
+}
+
+/** Wait before the second (and last) check. Overridable only for tests. */
+const DEFAULT_RECHECK_DELAY_MS = 1500
+const recheckDelayMs = () => {
+  const value = Number(process.env.SIGNUP_RECHECK_DELAY_MS)
+  return Number.isFinite(value) && value >= 0 && value <= 5000 ? value : DEFAULT_RECHECK_DELAY_MS
+}
+const sleep = (ms: number) => new Promise(resolve => setTimeout(resolve, ms))
+
+/**
+ * P-3: bounded verification after an uncertain create. At most two lookups by
+ * id: if the first is inconclusive (a write that is not visible yet, a generic
+ * 404, a network error), wait once and look again.
+ */
+async function verifyUncertainCreate(userId: string, attemptId: string): Promise<AuthCreateCheck> {
+  const first = await checkCreatedAccount(userId, attemptId)
+  if (first !== 'inconclusive') return first
+  await sleep(recheckDelayMs())
+  return checkCreatedAccount(userId, attemptId)
 }
 
 /**
@@ -337,16 +362,14 @@ export const handler = async (event: NetlifyFunctionEvent) => {
         }
         if (!isDefinitiveAuthRejection(authError)) {
           // Uncertain outcome (lost response, 5xx, exception): the account may
-          // exist. Verify by the generated id and this attempt's mark.
-          const check = await checkCreatedAccount(newUserId, attemptId)
-          if (check === 'unknown') {
-            console.error('Signup outcome unknown — support review', { attemptId, userId: newUserId })
+          // exist now or appear later. Verify by the generated id and this
+          // attempt's mark; never answer "nothing was saved" from a negative check.
+          const check = await verifyUncertainCreate(newUserId, attemptId)
+          if (check !== 'ours') {
+            console.error('Signup outcome unconfirmed — support review', { attemptId, userId: newUserId, check })
             return needsSupport()
           }
-          if (check === 'absent') {
-            return reply(500, 'retry', 'No pudimos crear tu cuenta. No se guardó nada: podés intentar de nuevo.')
-          }
-          // 'ours': the account was created; resume the signup with it.
+          // The account was created by this attempt: resume the signup once.
           console.warn('Auth response lost but account confirmed by id; resuming', { attemptId })
         } else {
           return reply(500, 'retry', 'No pudimos crear tu cuenta. No se guardó nada: podés intentar de nuevo.')

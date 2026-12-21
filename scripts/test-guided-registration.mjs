@@ -4,6 +4,7 @@ import { validateRegistrationSetup } from '../src/utils/registrationSetup.ts'
 import { LEGAL_VERSION } from '../src/legal/legal.ts'
 process.env.SUPABASE_URL = 'http://memory.local'
 process.env.SUPABASE_SERVICE_ROLE_KEY = 'memory-only'
+process.env.SIGNUP_RECHECK_DELAY_MS = '0' // segunda verificación de P-3 sin espera en memoria
 const { db, resetDb } = await import('./support/supabase-memory.mjs')
 const { handler } = await import('../netlify/functions/create-tenant.ts')
 
@@ -261,11 +262,14 @@ await run('Respuesta perdida después de crear la cuenta: se confirma por id y m
   assert.equal(accounts[0].app_metadata.signup_tenant_id, tenant.id)
   assert.ok(db.tables.profiles.some(p => p.user_id === accounts[0].id && p.tenant_id === tenant.id && p.role === 'owner'))
 })
-await run('Excepción ANTES de crear la cuenta: la limpieza tolera que no exista y el reintento funciona', async () => {
+await run('Excepción ANTES de crear la cuenta: no se puede probar la ausencia → referencia sin asegurar nada; el reintento funciona', async () => {
   db.loseResponseOn = 'auth-before'
   const res = await call(request)
   assert.equal(res.statusCode, 500)
-  assert.match(JSON.parse(res.body).error, /No se guardó nada/)
+  const body = JSON.parse(res.body)
+  assert.equal(body.reason, 'support')
+  assert.match(body.reference, /^[0-9a-f-]{36}$/)
+  assert.doesNotMatch(body.error, /No se guardó nada/)
   noWrites()
   db.loseResponseOn = null
   await success(setup)
