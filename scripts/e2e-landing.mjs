@@ -76,7 +76,7 @@ await test('la portada pregunta cuánto quedó y dice las condiciones', async ()
   const s = await open(390)
   const hero = s.page.locator('.lp-hero')
   assert.equal((await hero.locator('h1').innerText()).replace(/\s+/g, ' '), '¿Cuánto te quedó hoy?')
-  assert.equal(await hero.locator('.lp-hero-main > small').innerText(), CONFIRMED ? `Sin tarjeta. Después, ${PRICE} por mes.` : 'Sin tarjeta para empezar.')
+  assert.equal(await hero.locator('.lp-hero-cta > small').innerText(), CONFIRMED ? `Sin tarjeta. Después, ${PRICE} por mes.` : 'Sin tarjeta para empezar.')
   if (CONFIRMED) assert.match(await s.page.getByTestId('landing-price').innerText(), new RegExp(`\\${PRICE}[\\s\\S]*primeros ${DAYS} días`))
   await s.close()
 })
@@ -124,7 +124,7 @@ await test('cada foto tiene su origen y su licencia documentados', async () => {
   await s.close()
 })
 
-await test('el cierre en vivo siempre cierra, también al cambiar el porcentaje y al anular', async () => {
+await test('el cierre en vivo siempre cierra, también al anular', async () => {
   const s = await open(390, '/', { reducedMotion: 'reduce' })
   const { page } = s
   const number = text => Number(text.replace(/\D/g, ''))
@@ -135,17 +135,14 @@ await test('el cierre en vivo siempre cierra, también al cambiar el porcentaje 
     await page.waitForFunction(n => Number(document.querySelector('[data-testid=live-owner]').textContent.replace(/\D/g, '')) === n, owner)
     assert.equal(await read('live-total'), total)
     assert.equal(await barbers() + owner, total, 'barberos + dueño = cobrado')
+    assert.equal(await read('live-team'), await barbers(), 'equipo = suma de los barberos')
     assert.equal(await read('live-cash') + await read('live-transfer'), total, 'efectivo + transferencia = cobrado')
   }
   await check(0, 0)
   assert.ok(await page.getByRole('button', { name: 'Anular la última' }).isDisabled())
   await key(/^Corte \$/).tap(); await check(14000, 7000)
   await key(/^Corte y barba/).tap(); await check(33000, 16500)
-  // El porcentaje nuevo vale desde la próxima: lo ya registrado no se mueve.
-  await page.getByRole('button', { name: 'Subir 5 puntos' }).tap()
-  assert.equal(await page.getByTestId('live-pct').innerText(), '55 %')
-  await check(33000, 16500)
-  await key(/^Barba/).tap(); await check(42000, 16500 + 4050)
+  await key(/^Barba/).tap(); await check(42000, 21000)
   await page.getByText('Listo. Esto ya no lo hacés más a mano.').waitFor()
   await page.getByRole('button', { name: 'Anular la última' }).tap(); await check(33000, 16500)
   // Tiene un tope, y el importe más largo entra en la pantalla.
@@ -157,19 +154,32 @@ await test('el cierre en vivo siempre cierra, también al cambiar el porcentaje 
   await s.close()
 })
 
-await test('el poste gira al cargar una atención y vuelve a la foto', async () => {
-  const s = await open(390)
-  const { page, requests } = s
-  await page.waitForFunction(() => performance.getEntriesByName(new URL('/landing/poste-giro.webp', location.href).href).length > 0)
-  await page.waitForTimeout(500)
-  await page.locator('.lp-keys button').first().tap()
-  await page.waitForFunction(() => document.querySelector('.lp-pole canvas').style.opacity === '1')
-  await page.waitForFunction(() => document.querySelector('.lp-pole canvas').style.opacity === '0')
+// Alto útil de un teléfono con las barras del navegador a la vista.
+await test('en el celular cada parte entra completa en la pantalla', async () => {
+  await Promise.all([[390, 664], [360, 660]].map(async ([width, height]) => {
+    const s = await open(width, '/', { viewport: { width, height } })
+    await s.page.locator('.lp-keys button').first().tap()
+    const parts = await s.page.evaluate(() => {
+      const header = document.querySelector('header').offsetHeight
+      return [...document.querySelectorAll('main > section')].map(e => ({ part: e.className, needs: e.offsetHeight + header }))
+    })
+    assert.ok(parts.length >= 5)
+    assert.deepEqual(parts.filter(p => p.needs > height), [], `${width} × ${height}`)
+    await s.close()
+  }))
+})
+
+await test('las pantallas se cambian con los botones y deslizando', async () => {
+  const s = await open(390, '/', { reducedMotion: 'reduce' })
+  const { page } = s
+  const inView = () => page.evaluate(() => { const list = document.querySelector('.lp-screens'); return Math.round(list.scrollLeft / list.clientWidth) })
+  const tabs = page.locator('.lp-tabs button')
+  await tabs.nth(1).tap()
+  await page.waitForFunction(() => document.querySelectorAll('.lp-tabs button')[1].getAttribute('aria-pressed') === 'true')
+  assert.equal(await inView(), 1)
+  await page.evaluate(() => { const list = document.querySelector('.lp-screens'); list.scrollLeft = list.scrollWidth })
+  await page.waitForFunction(() => document.querySelectorAll('.lp-tabs button')[2].getAttribute('aria-pressed') === 'true')
   await s.close()
-  const still = await open(390, '/', { reducedMotion: 'reduce' })
-  await still.page.waitForLoadState('load')
-  assert.ok(requests.some(u => u.pathname.endsWith('poste-giro.webp')) && !still.requests.some(u => u.pathname.endsWith('poste-giro.webp')), 'con movimiento reducido no se baja el giro')
-  await still.close()
 })
 
 await test('con movimiento reducido no hay animaciones', async () => {

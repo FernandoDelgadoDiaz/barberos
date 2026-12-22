@@ -27,4 +27,4 @@ Recortados y comprimidos a partir de los originales.
 
 ## Imágenes 3D
 
-`poste-*` y `celular-*` son propias: se modelaron y se generaron con Blender (`scripts/3d/`). Las pantallas de los celulares son capturas reales de la app con una barbería ficticia. No usan modelos, texturas ni marcas de terceros.
+`celular-*` son propias: se modelaron y se generaron con Blender (`scripts/3d/`). Las pantallas de los celulares son capturas reales de la app con una barbería ficticia. No usan modelos, texturas ni marcas de terceros.

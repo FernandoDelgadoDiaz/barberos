@@ -1,6 +1,7 @@
 import type { ReactNode } from 'react'
 import { Link } from 'react-router-dom'
 import LiveClose from '../components/landing/LiveClose'
+import Screens from '../components/landing/Screens'
 import { COMMERCIAL } from '../config/commercial'
 import { LEGAL_READY } from '../legal/legal'
 import './landing.css'
@@ -11,7 +12,7 @@ const pesos = (n: number) => '$' + Math.round(n).toLocaleString('es-AR')
 function Brand() {
   return (
     <span className="lp-brand">
-      <img src="/landing/logo.webp" width="36" height="36" alt="" />
+      <img src="/landing/logo.webp" width="28" height="28" alt="" />
       Barberos
     </span>
   )
@@ -19,13 +20,7 @@ function Brand() {
 
 const CHORES = ['Sumar los cortes uno por uno', 'Separar efectivo de transferencia', 'Sacar la parte de cada barbero', 'Restar los insumos', 'Confiar en la memoria']
 
-const SCREENS = [
-  { shot: 'celular-dueno', title: 'Vos, en vivo', text: 'Cada atención aparece apenas la cargan. Estés en el local o no.', alt: 'Panel del dueño con la facturación de hoy, los servicios, su parte y la actividad de cada barbero' },
-  { shot: 'celular-barbero', title: 'Tu barbero, en su celular', text: 'Registra lo que hizo y ve cuánto lleva ganado.', alt: 'Pantalla del barbero con su turno activo, servicios, clientes y ganancia del turno' },
-  { shot: 'celular-historial', title: 'La semana y el mes', text: 'Qué día entró más y cuánto fue por transferencia.', alt: 'Historial semanal con ingresos, ganancia neta y un gráfico de ingresos por día' },
-]
-
-const INCLUDED = ['Todo tu equipo, cada uno con su acceso', 'Comisión fija o por tramos', 'Productos y gastos del día', 'Historial y métricas', 'Pagás mes a mes con Mercado Pago, sin débito automático']
+const INCLUDED = ['Todo tu equipo, cada uno con su acceso', 'Comisión fija o por tramos', 'Productos y gastos del día', 'Historial y métricas', 'Mes a mes, sin débito automático']
 
 const FAQ: { q: string; a: ReactNode }[] = [
   { q: '¿Cuánto cuesta?', a: COMMERCIAL.confirmed
@@ -70,7 +65,7 @@ export default function Landing() {
           <img src="/landing/foto-sillones-1600.webp" srcSet="/landing/foto-sillones-800.webp 800w, /landing/foto-sillones-1600.webp 1600w" sizes="100vw"
             width="1600" height="1067" loading="lazy" decoding="async" alt="Una barbería de noche, con sillones frente a los espejos" />
           <div className="lp-wrap">
-            <h2>Se fue el último cliente. Vos también te podés&nbsp;ir.</h2>
+            <h2>Se fue el último cliente.<br />Vos también te podés&nbsp;ir.</h2>
             <ul className="lp-chores" aria-label="Lo que dejás de hacer a mano">
               {CHORES.map(c => <li key={c}><del>{c}</del></li>)}
             </ul>
@@ -79,28 +74,18 @@ export default function Landing() {
 
         <section className="lp-product" id="producto">
           <div className="lp-wrap">
-            <h2>Vos ves todo.<br />Cada barbero ve lo&nbsp;suyo.</h2>
-            <p className="lp-lead">Pantallas reales de Barberos, con una barbería de ejemplo.</p>
+            <h2>Vos ves todo. Cada barbero ve lo&nbsp;suyo.</h2>
+            <Screens />
+            <small>Pantallas reales, con una barbería de ejemplo.</small>
           </div>
-          <ul className="lp-screens" tabIndex={0} aria-label="Pantallas de Barberos">
-            {SCREENS.map(s => (
-              <li key={s.shot}>
-                <img src={`/landing/${s.shot}-720.webp`} srcSet={`/landing/${s.shot}-440.webp 440w, /landing/${s.shot}-720.webp 720w`} sizes="(min-width:900px) 330px, 66vw"
-                  width="720" height="1465" alt={s.alt} loading="lazy" decoding="async" />
-                <h3>{s.title}</h3>
-                <p>{s.text}</p>
-              </li>
-            ))}
-          </ul>
         </section>
 
         {confirmed && (
           <section className="lp-price" id="precio" data-testid="landing-price">
-            <img src="/landing/poste-detalle-1600.webp" srcSet="/landing/poste-detalle-900.webp 900w, /landing/poste-detalle-1600.webp 1600w" sizes="(min-width:900px) 70vw, 100vw" width="1600" height="900" loading="lazy" decoding="async" alt="" />
             <div className="lp-wrap">
               <h2>Un precio. Todo el&nbsp;local.</h2>
               <p className="lp-price-value">{pesos(monthlyPriceArs)}<span>por mes</span></p>
-              <p className="lp-price-trial">Los primeros {trialDays} días no pagás nada y no te pedimos tarjeta.</p>
+              <p className="lp-price-trial">Los primeros {trialDays} días son gratis y sin tarjeta.</p>
               <ul>{INCLUDED.map(t => <li key={t}>{t}</li>)}</ul>
               <Link className="lp-btn" to="/register">{cta}</Link>
             </div>
@@ -110,8 +95,8 @@ export default function Landing() {
         <section className="lp-questions" id="preguntas">
           <div className="lp-wrap lp-faq">
             <div>
-              <h2>Lo que suelen preguntar.</h2>
-              <p className="lp-lead">¿Te quedó otra duda? <a href={SUPPORT_WHATSAPP} target="_blank" rel="noopener noreferrer">Escribinos por WhatsApp</a>.</p>
+              <h2>Preguntas</h2>
+              <p className="lp-lead">¿Otra duda? <a href={SUPPORT_WHATSAPP} target="_blank" rel="noopener noreferrer">Escribinos por WhatsApp</a>.</p>
             </div>
             <div>
               {FAQ.map(f => <details key={f.q}><summary>{f.q}</summary><p>{f.a}</p></details>)}
@@ -123,7 +108,7 @@ export default function Landing() {
           <div className="lp-wrap">
             <h2>Esta noche, cerrá sabiendo cuánto te&nbsp;quedó.</h2>
             <div>
-              <Link className="lp-btn lp-btn-light" to="/register">{cta}</Link>
+              <Link className="lp-btn" to="/register">{cta}</Link>
               <small>{terms}</small>
             </div>
           </div>
@@ -132,7 +117,7 @@ export default function Landing() {
 
       <footer className="lp-footer">
         <div className="lp-wrap">
-          <div><Brand /><p>Gestión para barberías.</p></div>
+          <Brand />
           <nav aria-label="Pie de página">
             <Link to="/login">Ingresar</Link>
             <Link to="/register">Crear mi barbería</Link>
