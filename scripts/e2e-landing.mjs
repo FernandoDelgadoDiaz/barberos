@@ -18,6 +18,8 @@ async function open(width, path = '/', extra = {}) {
   await context.route('**/*', route => {
     const url = new URL(route.request().url())
     requests.push(url)
+    // Lo único que responde la base simulada: el nombre público de una barbería ficticia.
+    if (url.pathname.endsWith('/rpc/get_tenant_login_name')) return route.fulfill({ json: 'Barbería Central', headers: { 'access-control-allow-origin': '*', 'access-control-allow-headers': '*' } })
     if (url.host !== 'app.test') return route.abort()
     let file = join(DIST, url.pathname)
     if (!extname(url.pathname) || !existsSync(file)) file = join(DIST, 'index.html')
@@ -115,6 +117,76 @@ await test('con movimiento reducido no hay animaciones', async () => {
 await test('el ingreso genérico no repite la marca en el título', async () => {
   const s = await open(390, '/login')
   assert.equal(await s.page.locator('h1').innerText(), 'Ingresá a tu cuenta')
+  await s.close()
+})
+
+await test('el ingreso con enlace propio conserva el nombre de la barbería', async () => {
+  const s = await open(390, '/login?tenant=barberia-central')
+  await s.page.getByRole('heading', { name: 'Barbería Central', exact: true }).waitFor()
+  await s.close()
+})
+
+// R-13: aro de foco visible (3:1 o más) y áreas táctiles de 44 px.
+async function focusAndTouch(page, where) {
+  const small = await page.evaluate(() => [...document.querySelectorAll('a,button,summary,label.reg-check,label.reg-choice,input:not([type=radio]):not([type=checkbox])')]
+    .filter(e => e.offsetParent && !e.closest('[aria-hidden=true]') && !e.closest('.lp-lead'))
+    .map(e => ({ name: e.innerText || e.id || e.type, w: Math.round(e.getBoundingClientRect().width), h: Math.round(e.getBoundingClientRect().height) }))
+    .filter(b => b.w < 44 || b.h < 44))
+  assert.deepEqual(small, [], `${where}: áreas táctiles chicas`)
+  await page.evaluate(() => { document.activeElement?.blur(); scrollTo(0, 0) })
+  let stops = 0
+  for (; stops < 60; stops++) {
+    await page.keyboard.press('Tab')
+    const f = await page.evaluate(() => {
+      const el = document.activeElement
+      if (!el || el === document.body) return null
+      const css = getComputedStyle(el)
+      const light = c => { const [r, g, b] = c.match(/[\d.]+/g).map(v => { v /= 255; return v <= 0.03928 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4 }); return 0.2126 * r + 0.7152 * g + 0.0722 * b }
+      // El aro va separado del control: se compara con el fondo que lo rodea.
+      let bg = 'rgb(255,255,255)'
+      for (let n = el.parentElement; n; n = n.parentElement) {
+        if (n.matches('.lp-close')) { bg = 'rgb(15,63,158)'; break } // punto más claro de su degradado
+        const c = getComputedStyle(n).backgroundColor
+        if (!/, 0\)$/.test(c)) { bg = c; break }
+      }
+      const [a, b] = [light(css.outlineColor), light(bg)].sort((x, y) => y - x)
+      return { name: el.innerText || el.id || el.type, style: css.outlineStyle, width: parseFloat(css.outlineWidth), ratio: (a + 0.05) / (b + 0.05) }
+    })
+    if (!f) break
+    assert.ok(f.style === 'solid' && f.width >= 3 && f.ratio >= 3, `${where}: foco poco visible en "${f.name}" (${f.style}, ${f.ratio.toFixed(2)}:1)`)
+  }
+  assert.ok(stops >= 2, `${where}: se recorre con el teclado`)
+}
+
+await test('portada e ingreso: foco visible y áreas táctiles', async () => {
+  for (const path of ['/', '/login', '/login?tenant=barberia-central']) {
+    const s = await open(390, path)
+    await focusAndTouch(s.page, path)
+    await s.close()
+  }
+})
+
+await test('los cuatro pasos del registro: foco visible y áreas táctiles', async () => {
+  const s = await open(390, '/register')
+  const { page } = s
+  const next = page.getByRole('button', { name: 'Continuar', exact: true })
+  await page.getByLabel('Nombre de tu barbería').fill('Barbería Central')
+  await page.getByRole('radio').first().check()
+  await focusAndTouch(page, 'registro 1')
+  await next.click()
+  await page.getByLabel('Precio en pesos ($)').first().fill('14000')
+  await page.getByRole('button', { name: '+ Agregar servicio' }).click()
+  await focusAndTouch(page, 'registro 2')
+  await page.getByRole('button', { name: 'Quitar' }).last().click()
+  await next.click()
+  await page.getByRole('button', { name: '+ Agregar tramo' }).click()
+  await focusAndTouch(page, 'registro 3')
+  await page.getByRole('button', { name: 'Usar un porcentaje fijo' }).click()
+  await page.getByLabel('Barbero (%)').fill('50')
+  await page.getByRole('checkbox').check()
+  await next.click()
+  await page.getByText('Paso 4 de 4').waitFor()
+  await focusAndTouch(page, 'registro 4')
   await s.close()
 })
 

@@ -6,6 +6,7 @@ import { useTenantStore } from '../stores/tenantStore'
 import { supabase } from '../config/supabase'
 import { ownerSetupPath } from '../utils/ownerSetup'
 import { isEmailNotConfirmed, resendConfirmation } from '../utils/emailVerification'
+import './login.css'
 
 export function Login() {
   const [email, setEmail] = useState('')
@@ -68,7 +69,7 @@ export function Login() {
   if (profile || (authStatus === 'checking' && !isLoading)) return <AppSplash />
 
   return (
-    <div style={{ minHeight: '100vh', display: 'flex', alignItems: 'center', justifyContent: 'center', background: '#F4F5F7', padding: '20px' }}>
+    <main className="login" style={{ minHeight: '100vh', display: 'flex', alignItems: 'center', justifyContent: 'center', background: '#F4F5F7', padding: '20px' }}>
       <div style={{ width: 'min(90vw, 400px)', maxWidth: '400px' }}>
         <div style={{ background: '#fff', border: '0.5px solid #e0e0e0', borderRadius: '12px', boxShadow: '0 4px 24px rgba(0,0,0,0.06)', padding: '32px' }}>
           <div style={{ marginBottom: '32px', textAlign: 'center' }}>
@@ -110,7 +111,7 @@ export function Login() {
                   type="email"
                   value={email}
                   onChange={(e) => setEmail(e.target.value)}
-                  style={{ width: '100%', padding: '14px 16px', background: '#f8f8f8', border: '0.5px solid #e0e0e0', borderRadius: '8px', color: '#1a1a2e', fontSize: '16px', outline: 'none', transition: 'all 0.2s', height: '48px' }}
+                  style={{ width: '100%', padding: '14px 16px', background: '#f8f8f8', border: '0.5px solid #e0e0e0', borderRadius: '8px', color: '#1a1a2e', fontSize: '16px', transition: 'border-color 0.2s', height: '48px' }}
                   placeholder="tu@email.com"
                   required
                   disabled={isLoading}
@@ -131,7 +132,7 @@ export function Login() {
                   type="password"
                   value={password}
                   onChange={(e) => setPassword(e.target.value)}
-                  style={{ width: '100%', padding: '14px 16px', background: '#f8f8f8', border: '0.5px solid #e0e0e0', borderRadius: '8px', color: '#1a1a2e', fontSize: '16px', outline: 'none', transition: 'all 0.2s', height: '48px' }}
+                  style={{ width: '100%', padding: '14px 16px', background: '#f8f8f8', border: '0.5px solid #e0e0e0', borderRadius: '8px', color: '#1a1a2e', fontSize: '16px', transition: 'border-color 0.2s', height: '48px' }}
                   placeholder="••••••••"
                   required
                   disabled={isLoading}
@@ -163,7 +164,7 @@ export function Login() {
               <button
                 type="submit"
                 disabled={isLoading}
-                style={{ width: '100%', padding: '14px', background: '#2563EB', color: '#fff', fontFamily: 'Syne, sans-serif', fontWeight: 700, fontSize: '16px', borderRadius: '8px', border: 'none', cursor: isLoading ? 'not-allowed' : 'pointer', opacity: isLoading ? 0.5 : 1, transition: 'all 0.2s', height: '52px' }}
+                style={{ width: '100%', padding: '14px', background: '#2563EB', color: '#fff', fontFamily: 'Syne, sans-serif', fontWeight: 700, fontSize: '16px', borderRadius: '8px', border: 'none', cursor: isLoading ? 'not-allowed' : 'pointer', opacity: isLoading ? 0.5 : 1, transition: 'opacity 0.2s', height: '52px' }}
               >
                 {isLoading ? (
                   <span style={{ display: 'flex', alignItems: 'center', justifyContent: 'center', gap: '8px' }}>
@@ -181,7 +182,7 @@ export function Login() {
         <div style={{ marginTop: '24px', textAlign: 'center' }}>
           <p style={{ color: '#526079', fontSize: '14px' }}>
             ¿Sos dueño y todavía no tenés cuenta?{' '}
-            <a href="/register" style={{ color: '#1D4ED8', textDecoration: 'none', fontWeight: 600 }}>
+            <a href="/register" style={{ display: 'inline-block', padding: '12px 0', color: '#1D4ED8', textDecoration: 'none', fontWeight: 600 }}>
               Registrá tu barbería gratis
             </a>
           </p>
@@ -193,7 +194,7 @@ export function Login() {
           </p>
         </div>
       </div>
-    </div>
+    </main>
   )
 }
 

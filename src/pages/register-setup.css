@@ -19,7 +19,7 @@
 .reg-fields input:not([type=radio]):not([type=checkbox]),.reg-output{display:block;width:100%;min-width:0;min-height:46px;padding:10px 12px;border:1px solid #cbd5e1;border-radius:10px;color:#0f172a;background:#fff;font:16px 'Space Grotesk',system-ui,sans-serif}
 .reg-fields input[type=time]:not([type=radio]):not([type=checkbox]){-webkit-appearance:none;appearance:none;display:flex;align-items:center;height:48px;padding-block:0}
 .reg-fields input[type=time]::-webkit-date-and-time-value{text-align:left;margin:0}
-.reg-setup input:focus-visible,.reg-setup button:focus-visible,.reg-setup a:focus-visible{outline:3px solid #93c5fd;outline-offset:2px}
+.reg-setup input:focus-visible,.reg-setup button:focus-visible,.reg-setup a:focus-visible{outline:3px solid #1d4ed8;outline-offset:2px}
 .reg-setup input[type=radio],.reg-setup input[type=checkbox]{accent-color:#2563eb;width:20px;height:20px;min-height:0;flex:none;margin:2px 0 0}
 .reg-two{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px}
 .reg-setup fieldset{min-inline-size:0;padding:0;border:0;margin:0;display:grid;gap:9px}
@@ -43,11 +43,14 @@
 .reg-primary{border:0;background:#1d4ed8;color:#fff}
 .reg-outline{border:1px solid #b8c6d7;color:#1d3c65;background:#fff}
 .reg-actions{display:grid;gap:9px;margin-top:24px}
-.reg-text-button{padding:5px 0;border:0;background:transparent;color:#1d4ed8;font:650 13px 'Space Grotesk',system-ui,sans-serif;cursor:pointer;text-align:left}
+.reg-text-button{min-width:44px;min-height:44px;padding:5px 0;border:0;background:transparent;color:#1d4ed8;font:650 13px 'Space Grotesk',system-ui,sans-serif;cursor:pointer;text-align:left}
+/* Enlaces secundarios: área táctil de 44 px sin agrandar el texto */
+.reg-setup footer a,.reg-info a,.reg-help a{display:inline-block;min-width:44px;padding-block:12px}
+.reg-check{min-height:44px}
 .reg-setup button:disabled{opacity:.6;cursor:not-allowed}
 .reg-error{border:1px solid #fecaca;border-radius:10px;background:#fef2f2;padding:12px;color:#991b1b;font-weight:600}
 .reg-help{border:1px solid #e5e7eb;border-radius:10px;background:#f9fafb;padding:12px;color:#111827;overflow-wrap:anywhere}.reg-help p{margin:0 0 6px}.reg-help a{color:#1d4ed8;font-weight:600;text-decoration:underline}
-.reg-setup footer{border-top:1px solid #e2e8f0;text-align:center;margin-top:25px;padding-top:16px;color:#526279;font-size:14px}
+.reg-setup footer{border-top:1px solid #e2e8f0;text-align:center;margin-top:25px;padding-top:6px;color:#526279;font-size:14px}
 .reg-done{background:#dcfce7;color:#166534;width:58px;height:58px;display:grid;place-items:center;font-size:30px;font-weight:bold;border-radius:50%;margin:25px 0 15px}
 .reg-guide{padding-left:20px;margin:0 0 24px;display:grid;gap:10px;color:#334155}
 @media(max-width:360px){.reg-two{grid-template-columns:1fr}.reg-shell{padding:18px}.reg-progress small{font-size:10px}}
