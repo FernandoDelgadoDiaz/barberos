@@ -153,11 +153,11 @@ await test('el ingreso con enlace propio conserva el nombre de la barbería', as
   await s.close()
 })
 
-// R-13: aro de foco visible (3:1 o más) y áreas táctiles de 44 px.
+// R-13: aro de foco visible (3:1 o más) y áreas táctiles de 44 px, sin excepciones.
 // Recorre con Tab toda la página desde el principio y exige pasar por cada control.
 async function focusAndTouch(page, where) {
   const small = await page.evaluate(() => [...document.querySelectorAll('a,button,summary,label.reg-check,label.reg-choice,input:not([type=radio]):not([type=checkbox])')]
-    .filter(e => e.offsetParent && !e.closest('[aria-hidden=true]') && !e.closest('.lp-lead'))
+    .filter(e => e.offsetParent && !e.closest('[aria-hidden=true]'))
     .map(e => ({ name: e.innerText || e.id || e.type, w: Math.round(e.getBoundingClientRect().width), h: Math.round(e.getBoundingClientRect().height) }))
     .filter(b => b.w < 44 || b.h < 44))
   assert.deepEqual(small, [], `${where}: áreas táctiles chicas`)
@@ -243,11 +243,20 @@ async function clockFocus(page, label) {
 }
 
 await test('portada e ingreso: foco visible y áreas táctiles', async () => {
-  for (const path of ['/', '/login', '/login?tenant=barberia-central']) {
-    const s = await open(390, path)
-    await focusAndTouch(s.page, path)
+  await Promise.all([390, 768, 1280].flatMap(width => ['/', '/login', '/login?tenant=barberia-central'].map(async path => {
+    const s = await open(width, path)
+    await focusAndTouch(s.page, `${path} a ${width}px`)
     await s.close()
-  }
+  })))
+})
+
+await test('«Escribinos por WhatsApp» mide 44 px o más en los seis anchos', async () => {
+  await Promise.all([360, 390, 430, 768, 1280, 1440].map(async width => {
+    const s = await open(width)
+    const box = await s.page.getByRole('link', { name: 'Escribinos por WhatsApp' }).boundingBox()
+    assert.ok(box.width >= 44 && box.height >= 44, `${width}px: ${box.width} × ${box.height}`)
+    await s.close()
+  }))
 })
 
 await test('registro: el foco se ve también en el reloj de Apertura y Cierre', async () => {
