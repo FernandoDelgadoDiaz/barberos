@@ -10,7 +10,16 @@ Rama aparte, creada desde `866c90a`. No modifica el PR #31 ni la lógica de nego
 - **Registro.** Solo textos y presentación: la pregunta pasa a ser "¿Vos también cortás?", con tres respuestas claras y los mismos valores internos, y el formulario usa las letras de la app. Los datos que se envían y el cálculo no cambian.
 - **Control.** `scripts/e2e-landing.mjs` revisa 6 anchos, enlaces, textos, imágenes y la cuenta de ejemplo. Está en el CI, que corre al abrir un PR hacia master.
 
-Próxima acción: auditoría visual y técnica independiente de OpenAI.
+### Cierre sobre la auditoría de OpenAI a `86b3fbc`
+Un commit por punto. Sin cambios en `netlify/` ni `supabase/`, en los flujos ni en los datos que se envían.
+
+- **R-10 · Condiciones comerciales.** Se eliminó `VITE_PREVIEW_COMMERCIAL`. Con `CONFIRMED = false` ninguna compilación muestra el precio ni los días de prueba. `scripts/test-commercial-hidden.mjs` (en el CI) compila con esa variable activada y revisa encabezado, preguntas, botones y sección de precio.
+- **R-11 · Cambio de comisiones.** La respuesta dice lo que hace el sistema: guardar reglas no recalcula; anular recalcula las siguientes de ese barbero en ese turno con las reglas vigentes. `test-void-attention-sql` fija ese comportamiento.
+- **R-13 · Accesibilidad.** Aro de foco con contraste de 6:1 o más en portada, registro e ingreso; enlaces secundarios de 44 px; región principal en el ingreso.
+- **Encabezado.** "Tu barbería bajo control." con el beneficio económico en el subtítulo y "Sin tarjeta para empezar."
+- **Pendiente: R-12.** Respaldo de los derechos de las dos fotos de `public/landing/foto-*.webp`, o su reemplazo. Fuera del alcance de esta pasada.
+
+Desarrollo congelado. Próxima acción: verificación final independiente de OpenAI sobre `86b3fbc..HEAD` y autorización expresa de publicación.
 
 ## Estado (22/12/2026, cierre técnico definitivo)
 Sobre la auditoría final de OpenAI a `b172421`. Sin fusionar ni publicar; ninguna migración aplicada. Después de esto el desarrollo queda congelado hasta la publicación autorizada.
