@@ -6,6 +6,7 @@ Rama aparte, creada desde `866c90a`. No modifica el PR #31 ni la lógica de nego
 - **Identidad.** Portada e ingreso con el logo original, azul, azul marino y blanco, y las mismas letras de la app (Syne, Space Grotesk y, en los importes, Inter). Fuentes y fotos servidas desde el propio sitio.
 - **Producto real.** Las pantallas se toman de la app con `scripts/capture-product-screens.mjs`, con una barbería ficticia y sin conexión a la base.
 - **Promesas.** Se quitaron la personalización de colores, los indicadores inventados y los "15 días". Precio y prueba aparecen recién con `CONFIRMED = true` en `src/config/commercial.ts`, después de confirmar el cobro efectivo y la prueba configurada.
+- **Prueba gratuita: 14 días (decidido el 22/12/2026).** Es lo que ya otorga producción. El texto preparado de la portada pasó de 15 a 14. La migración `20261222110000_trial_15_days_new_tenants.sql` queda descartada: no aplicarla.
 - **Ingreso.** Solo presentación: logo, título y contraste. El flujo no cambia.
 - **Registro.** Solo textos y presentación: la pregunta pasa a ser "¿Vos también cortás?", con tres respuestas claras y los mismos valores internos, y el formulario usa las letras de la app. Los datos que se envían y el cálculo no cambian.
 - **Control.** `scripts/e2e-landing.mjs` revisa 6 anchos, enlaces, textos, imágenes y la cuenta de ejemplo. Está en el CI, que corre al abrir un PR hacia master.

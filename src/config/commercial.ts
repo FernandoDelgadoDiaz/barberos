@@ -16,5 +16,5 @@ const CONFIRMED = false
 export const COMMERCIAL = {
   confirmed: CONFIRMED,
   monthlyPriceArs: 30000,
-  trialDays: 15,
+  trialDays: 14,
 } as const

@@ -45,7 +45,7 @@ try {
       await page.evaluate(() => document.querySelectorAll('details').forEach(d => { d.open = true }))
 
       const where = `${name}, ${width}px`
-      const terms = /30\.?000|\b15\b|\d+\s+días/i
+      const terms = /30\.?000|\b1[45]\b|\d+\s+días/i
       const faq = page.locator('#preguntas details').filter({ hasText: '¿Cuánto cuesta?' })
       assert.equal(await page.locator('header a[href="#precio"]').count(), 0, `${where}: encabezado sin enlace a Precio`)
       assert.equal(await page.locator('#precio, [data-testid=landing-price]').count(), 0, `${where}: sin sección de precio`)
