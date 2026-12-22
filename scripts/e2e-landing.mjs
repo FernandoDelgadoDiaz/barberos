@@ -154,19 +154,28 @@ await test('el ingreso con enlace propio conserva el nombre de la barbería', as
 })
 
 // R-13: aro de foco visible (3:1 o más) y áreas táctiles de 44 px.
+// Recorre con Tab toda la página desde el principio y exige pasar por cada control.
 async function focusAndTouch(page, where) {
   const small = await page.evaluate(() => [...document.querySelectorAll('a,button,summary,label.reg-check,label.reg-choice,input:not([type=radio]):not([type=checkbox])')]
     .filter(e => e.offsetParent && !e.closest('[aria-hidden=true]') && !e.closest('.lp-lead'))
     .map(e => ({ name: e.innerText || e.id || e.type, w: Math.round(e.getBoundingClientRect().width), h: Math.round(e.getBoundingClientRect().height) }))
     .filter(b => b.w < 44 || b.h < 44))
   assert.deepEqual(small, [], `${where}: áreas táctiles chicas`)
-  await page.evaluate(() => { document.activeElement?.blur(); scrollTo(0, 0) })
+  // Enfocar el body devuelve el recorrido al principio; con blur() seguiría desde el último control usado.
+  await page.evaluate(() => {
+    document.body.tabIndex = -1
+    document.body.focus()
+    document.body.removeAttribute('tabindex')
+    scrollTo(0, 0)
+    window.visited = new Set()
+  })
   let stops = 0
-  for (; stops < 60; stops++) {
+  for (; stops < 150; stops++) {
     await page.keyboard.press('Tab')
     const f = await page.evaluate(() => {
       const el = document.activeElement
       if (!el || el === document.body) return null
+      window.visited.add(el)
       const css = getComputedStyle(el)
       const light = c => { const [r, g, b] = c.match(/[\d.]+/g).map(v => { v /= 255; return v <= 0.03928 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4 }); return 0.2126 * r + 0.7152 * g + 0.0722 * b }
       // El aro va separado del control: se compara con el fondo que lo rodea.
@@ -182,7 +191,55 @@ async function focusAndTouch(page, where) {
     if (!f) break
     assert.ok(f.style === 'solid' && f.width >= 3 && f.ratio >= 3, `${where}: foco poco visible en "${f.name}" (${f.style}, ${f.ratio.toFixed(2)}:1)`)
   }
-  assert.ok(stops >= 2, `${where}: se recorre con el teclado`)
+  const missed = await page.evaluate(() => [...document.querySelectorAll('a[href],button:not(:disabled),summary,input:not(:disabled),select,textarea,[tabindex="0"]')]
+    .filter(e => e.checkVisibility() && !e.closest('[aria-hidden=true]') && !window.visited.has(e))
+    // De un grupo de opciones, Tab entra en una sola.
+    .filter(e => e.type !== 'radio' || ![...window.visited].some(v => v.type === 'radio' && v.name === e.name))
+    .map(e => e.innerText || e.id || e.type))
+  assert.deepEqual(missed, [], `${where}: controles a los que no se llega con el teclado`)
+}
+
+// El reloj de un campo de hora es un control interno: el foco pasa ahí sin que el navegador
+// marque el campo. Se mide en la pantalla lo que cambia al enfocarlo.
+async function clockFocus(page, label) {
+  const input = page.getByLabel(label, { exact: true })
+  const box = await input.boundingBox()
+  const clip = { x: box.x - 8, y: box.y - 8, width: box.width + 16, height: box.height + 16 }
+  const shot = async () => (await page.screenshot({ clip })).toString('base64')
+  await page.evaluate(() => document.activeElement?.blur())
+  const before = await shot()
+  await input.focus()
+  let clock = false
+  for (let i = 0; i < 6 && !clock; i++) {
+    await page.keyboard.press('Tab')
+    clock = await input.evaluate(el => document.activeElement === el && !el.matches(':focus-visible'))
+  }
+  assert.ok(clock, `${label}: Tab llega al reloj`)
+  const after = await shot()
+  return page.evaluate(async ([a, b, w]) => {
+    const pixels = async src => {
+      const img = new Image(); img.src = `data:image/png;base64,${src}`; await img.decode()
+      const canvas = Object.assign(document.createElement('canvas'), { width: img.width, height: img.height })
+      const ctx = canvas.getContext('2d'); ctx.drawImage(img, 0, 0)
+      return ctx.getImageData(0, 0, img.width, img.height)
+    }
+    const [p, q] = [await pixels(a), await pixels(b)]
+    const scale = p.width / (w + 16)
+    const count = { ring: {}, clock: {} }
+    for (let i = 0; i < p.data.length; i += 4) {
+      if ([0, 1, 2].every(k => Math.abs(p.data[i + k] - q.data[i + k]) < 8)) continue
+      const [x, y] = [(i / 4 % p.width) / scale, Math.floor(i / 4 / p.width) / scale]
+      const inside = x > 14 && x < w + 2 && y > 14 && y < q.height / scale - 14
+      const zone = count[inside ? 'clock' : 'ring'], color = `${q.data[i]},${q.data[i + 1]},${q.data[i + 2]}`
+      zone[color] = (zone[color] || 0) + 1
+    }
+    const ratio = zone => {
+      const [color, n] = Object.entries(zone).sort((x, y) => y[1] - x[1])[0] || ['255,255,255', 0]
+      const [r, g, b2] = color.split(',').map(v => { v /= 255; return v <= 0.03928 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4 })
+      return { color, n, ratio: 1.05 / (0.2126 * r + 0.7152 * g + 0.0722 * b2 + 0.05) }
+    }
+    return { ring: ratio(count.ring), clock: ratio(count.clock) }
+  }, [before, after, box.width])
 }
 
 await test('portada e ingreso: foco visible y áreas táctiles', async () => {
@@ -191,6 +248,18 @@ await test('portada e ingreso: foco visible y áreas táctiles', async () => {
     await focusAndTouch(s.page, path)
     await s.close()
   }
+})
+
+await test('registro: el foco se ve también en el reloj de Apertura y Cierre', async () => {
+  await Promise.all([390, 1280].map(async width => {
+    const s = await open(width, '/register')
+    for (const label of ['Apertura', 'Cierre']) {
+      const { ring, clock } = await clockFocus(s.page, label)
+      assert.ok(ring.n > 200 && ring.ratio >= 3, `${label} a ${width}px: el campo pierde el aro (${ring.color}, ${ring.n} px)`)
+      assert.ok(clock.n > 20 && clock.ratio >= 3, `${label} a ${width}px: el reloj no se distingue (${clock.color}, ${clock.ratio.toFixed(2)}:1)`)
+    }
+    await s.close()
+  }))
 })
 
 await test('los cuatro pasos del registro: foco visible y áreas táctiles', async () => {
