@@ -73,24 +73,25 @@ export function Login() {
         <div style={{ background: '#fff', border: '0.5px solid #e0e0e0', borderRadius: '12px', boxShadow: '0 4px 24px rgba(0,0,0,0.06)', padding: '32px' }}>
           <div style={{ marginBottom: '32px', textAlign: 'center' }}>
             <div style={{ display: 'flex', justifyContent: 'center', marginBottom: '24px' }}>
-              <span style={{ fontFamily: 'Syne, sans-serif', fontWeight: 700, fontSize: '20px', color: '#1E2A3A' }}>
+              <span style={{ display: 'inline-flex', alignItems: 'center', gap: '10px', fontFamily: 'Syne, sans-serif', fontWeight: 700, fontSize: '20px', color: '#0F172A' }}>
+                <img src="/landing/logo.webp" width="40" height="40" alt="" />
                 Barberos
               </span>
             </div>
 
             {tenantName ? (
               <>
-                <h1 style={{ fontSize: '24px', fontFamily: 'Syne, sans-serif', fontWeight: 700, color: '#1E2A3A', marginBottom: '8px' }}>
+                <h1 style={{ fontSize: '24px', fontFamily: 'Syne, sans-serif', fontWeight: 700, color: '#0F172A', marginBottom: '8px' }}>
                   {tenantName}
                 </h1>
-                <p style={{ color: '#aaa' }}>Ingresá a tu cuenta</p>
+                <p style={{ color: '#526079' }}>Ingresá a tu cuenta</p>
               </>
             ) : (
               <>
-                <h1 style={{ fontSize: '24px', fontFamily: 'Syne, sans-serif', fontWeight: 700, color: '#1E2A3A', marginBottom: '8px' }}>
-                  Barberos
+                <h1 style={{ fontSize: '24px', fontFamily: 'Syne, sans-serif', fontWeight: 700, color: '#0F172A', marginBottom: '8px' }}>
+                  Ingresá a tu cuenta
                 </h1>
-                <p style={{ color: '#aaa' }}>Sistema de gestión para barberías</p>
+                <p style={{ color: '#526079' }}>Usá el email y la contraseña de tu usuario.</p>
               </>
             )}
           </div>
@@ -100,7 +101,7 @@ export function Login() {
               <div>
                 <label
                   htmlFor="email"
-                  style={{ display: 'block', fontSize: '14px', fontWeight: 500, color: '#aaa', marginBottom: '12px' }}
+                  style={{ display: 'block', fontSize: '14px', fontWeight: 500, color: '#526079', marginBottom: '12px' }}
                 >
                   Email
                 </label>
@@ -113,7 +114,7 @@ export function Login() {
                   placeholder="tu@email.com"
                   required
                   disabled={isLoading}
-                  onFocus={(e) => e.target.style.borderColor = '#1E2A3A'}
+                  onFocus={(e) => e.target.style.borderColor = '#2563EB'}
                   onBlur={(e) => e.target.style.borderColor = '#e0e0e0'}
                 />
               </div>
@@ -121,7 +122,7 @@ export function Login() {
               <div>
                 <label
                   htmlFor="password"
-                  style={{ display: 'block', fontSize: '14px', fontWeight: 500, color: '#aaa', marginBottom: '12px' }}
+                  style={{ display: 'block', fontSize: '14px', fontWeight: 500, color: '#526079', marginBottom: '12px' }}
                 >
                   Contraseña
                 </label>
@@ -134,7 +135,7 @@ export function Login() {
                   placeholder="••••••••"
                   required
                   disabled={isLoading}
-                  onFocus={(e) => e.target.style.borderColor = '#1E2A3A'}
+                  onFocus={(e) => e.target.style.borderColor = '#2563EB'}
                   onBlur={(e) => e.target.style.borderColor = '#e0e0e0'}
                 />
               </div>
@@ -162,7 +163,7 @@ export function Login() {
               <button
                 type="submit"
                 disabled={isLoading}
-                style={{ width: '100%', padding: '14px', background: '#1E2A3A', color: '#fff', fontFamily: 'Syne, sans-serif', fontWeight: 700, fontSize: '16px', borderRadius: '8px', border: 'none', cursor: isLoading ? 'not-allowed' : 'pointer', opacity: isLoading ? 0.5 : 1, transition: 'all 0.2s', height: '52px' }}
+                style={{ width: '100%', padding: '14px', background: '#2563EB', color: '#fff', fontFamily: 'Syne, sans-serif', fontWeight: 700, fontSize: '16px', borderRadius: '8px', border: 'none', cursor: isLoading ? 'not-allowed' : 'pointer', opacity: isLoading ? 0.5 : 1, transition: 'all 0.2s', height: '52px' }}
               >
                 {isLoading ? (
                   <span style={{ display: 'flex', alignItems: 'center', justifyContent: 'center', gap: '8px' }}>
@@ -178,17 +179,17 @@ export function Login() {
         </div>
 
         <div style={{ marginTop: '24px', textAlign: 'center' }}>
-          <p style={{ color: '#aaa', fontSize: '14px' }}>
-            ¿Sos dueño de una barbería? →{' '}
-            <a href="/register" style={{ color: '#1E2A3A', textDecoration: 'none', fontWeight: 600 }}>
-              Registrá tu local gratis
+          <p style={{ color: '#526079', fontSize: '14px' }}>
+            ¿Sos dueño y todavía no tenés cuenta?{' '}
+            <a href="/register" style={{ color: '#1D4ED8', textDecoration: 'none', fontWeight: 600 }}>
+              Registrá tu barbería gratis
             </a>
           </p>
         </div>
 
         <div style={{ marginTop: '24px', textAlign: 'center' }}>
-          <p style={{ color: '#aaa', fontSize: '14px' }}>
-            © {new Date().getFullYear()} Barberos • Sistema de gestión profesional
+          <p style={{ color: '#526079', fontSize: '14px' }}>
+            © {new Date().getFullYear()} Barberos · Gestión para barberías
           </p>
         </div>
       </div>
