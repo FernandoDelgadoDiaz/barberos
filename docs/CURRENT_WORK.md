@@ -17,9 +17,16 @@ Un commit por punto. Sin cambios en `netlify/` ni `supabase/`, en los flujos ni 
 - **R-11 · Cambio de comisiones.** La respuesta dice lo que hace el sistema: guardar reglas no recalcula; anular recalcula las siguientes de ese barbero en ese turno con las reglas vigentes. `test-void-attention-sql` fija ese comportamiento.
 - **R-13 · Accesibilidad.** Aro de foco con contraste de 6:1 o más en portada, registro e ingreso; enlaces secundarios de 44 px; región principal en el ingreso.
 - **Encabezado.** "Tu barbería bajo control." con el beneficio económico en el subtítulo y "Sin tarjeta para empezar."
-- **Pendiente: R-12.** Respaldo de los derechos de las dos fotos de `public/landing/foto-*.webp`, o su reemplazo. Fuera del alcance de esta pasada.
 
-Desarrollo congelado. Próxima acción: verificación final independiente de OpenAI sobre `86b3fbc..HEAD` y autorización expresa de publicación.
+### Pendientes de la portada (sobre el dictamen de OpenAI a `c48612a`)
+Un commit por corrección. Sin cambios en `netlify/`, `supabase/`, `Register.tsx` ni `Login.tsx`.
+
+- **R-12 · Derechos de las fotos.** Las dos fotos anteriores se reemplazaron: no tenían su ficha y en una había personas reconocibles. Las nuevas no muestran personas y su ficha declara uso comercial gratuito. Autor, ficha, licencia y huella de cada archivo en `docs/PHOTO_RIGHTS.md`; `e2e-landing` falla si se publica una foto sin ficha o distinta de la documentada.
+- **R-13 · Enlace de WhatsApp.** 44 px o más de alto en los seis anchos.
+- **R-13 · Reloj de Apertura y Cierre.** Al pasar con Tab al reloj, el campo conserva el aro azul y el indicador del reloj también es azul (6,70:1). Se mide en la pantalla, a 390 y 1280.
+- **Pruebas sin excepciones.** El recorrido con teclado empieza al principio de la página y exige pasar por cada control; el control de tamaño ya no excluye ningún enlace. Las pruebas nuevas fallan sobre `c48612a`.
+
+Desarrollo congelado. Próxima acción: verificación final independiente de OpenAI sobre `c48612a..HEAD`. La portada se publica después del PR #31, con su propio PR y autorización expresa.
 
 ## Estado (22/12/2026, cierre técnico definitivo)
 Sobre la auditoría final de OpenAI a `b172421`. Sin fusionar ni publicar; ninguna migración aplicada. Después de esto el desarrollo queda congelado hasta la publicación autorizada.
