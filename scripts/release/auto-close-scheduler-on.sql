@@ -3,6 +3,9 @@
 -- Cada 15 minutos; mientras ninguna barbería lo active, no hace nada. Si una
 -- ejecución se pierde, la siguiente cierra lo pendiente.
 CREATE EXTENSION IF NOT EXISTS pg_cron WITH SCHEMA pg_catalog;
+-- Como indica la documentación de Supabase: ahí postgres no es superusuario.
+GRANT USAGE ON SCHEMA cron TO postgres;
+GRANT ALL PRIVILEGES ON ALL TABLES IN SCHEMA cron TO postgres;
 SELECT cron.schedule('barberos-auto-close', '*/15 * * * *', 'SELECT public.auto_close_run()');
 -- Historial de ejecuciones de esta tarea: 30 días.
 SELECT cron.schedule('barberos-auto-close-history', '20 9 * * *', $$
