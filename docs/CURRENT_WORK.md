@@ -1,5 +1,16 @@
 # Barberos — Endurecimiento precomercial
 
+## Rediseño de la portada (22/12/2026, rama `feature/landing-redesign`)
+Rama aparte, creada desde `866c90a`. No modifica el PR #31 ni la lógica de negocio, la base, los pagos o las suscripciones. Sin fusionar ni publicar.
+
+- **Identidad.** Portada e ingreso con el logo original, azul, azul marino y blanco, y las mismas letras de la app (Syne, Space Grotesk y, en los importes, Inter). Fuentes y fotos servidas desde el propio sitio.
+- **Producto real.** Las pantallas se toman de la app con `scripts/capture-product-screens.mjs`, con una barbería ficticia y sin conexión a la base.
+- **Promesas.** Se quitaron la personalización de colores, los indicadores inventados y los "15 días". Precio y prueba aparecen recién con `CONFIRMED = true` en `src/config/commercial.ts`, después de confirmar el cobro efectivo y la prueba configurada.
+- **Ingreso.** Solo presentación: logo, título y contraste. El flujo no cambia.
+- **Control.** `scripts/e2e-landing.mjs` revisa 6 anchos, enlaces, textos, imágenes y la cuenta de ejemplo. Está en el CI, que corre al abrir un PR hacia master.
+
+Próxima acción: auditoría visual y técnica independiente de OpenAI.
+
 ## Estado (22/12/2026, cierre técnico definitivo)
 Sobre la auditoría final de OpenAI a `b172421`. Sin fusionar ni publicar; ninguna migración aplicada. Después de esto el desarrollo queda congelado hasta la publicación autorizada.
 
