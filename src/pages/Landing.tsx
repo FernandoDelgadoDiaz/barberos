@@ -132,7 +132,7 @@ function SplitExample() {
 }
 
 export default function Landing() {
-  const trial = COMMERCIAL.confirmed ? `${COMMERCIAL.trialDays} días gratis, sin tarjeta.` : 'Gratis y sin tarjeta para empezar.'
+  const trial = COMMERCIAL.confirmed ? `${COMMERCIAL.trialDays} días gratis, sin tarjeta.` : 'Sin tarjeta para empezar.'
   return (
     <div className="lp">
       <a className="lp-skip" href="#contenido">Ir al contenido</a>
@@ -156,8 +156,8 @@ export default function Landing() {
       <main id="contenido">
         <section className="lp-hero">
           <div className="lp-hero-text">
-            <h1>Tu barbería bajo control. <span>Estés donde estés.</span></h1>
-            <p>Registrá cada atención, calculá las comisiones automáticamente y conocé cuánto te corresponde al final del día. Todo desde tu celular.</p>
+            <h1>Tu barbería <span>bajo control.</span></h1>
+            <p>Sabé cuánto entró, cuánto le toca a cada barbero y cuánto te queda a vos.</p>
             <div className="lp-cta">
               <Link className="lp-btn" to="/register">Probar gratis</Link>
               <a className="lp-btn lp-btn-ghost" href="#como-funciona">Ver cómo funciona</a>

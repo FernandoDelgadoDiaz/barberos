@@ -66,6 +66,16 @@ await test('los enlaces llevan al ingreso y al registro', async () => {
   await s.close()
 })
 
+await test('el encabezado dice el beneficio económico', async () => {
+  const s = await open(390)
+  const hero = s.page.locator('.lp-hero')
+  assert.equal((await hero.locator('h1').innerText()).replace(/\s+/g, ' '), 'Tu barbería bajo control.')
+  assert.equal(await hero.locator('p').innerText(), 'Sabé cuánto entró, cuánto le toca a cada barbero y cuánto te queda a vos.')
+  assert.deepEqual(await hero.locator('.lp-cta a').allInnerTexts(), ['Probar gratis', 'Ver cómo funciona'])
+  if (!CONFIRMED) assert.equal(await hero.locator('small').innerText(), 'Sin tarjeta para empezar.')
+  await s.close()
+})
+
 await test('textos: voseo, sin emojis, sin promesas falsas ni datos de clientes', async () => {
   const s = await open(1280)
   await s.page.evaluate(() => document.querySelectorAll('details').forEach(d => { d.open = true }))
