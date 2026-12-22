@@ -175,7 +175,7 @@ export default function Landing() {
             width="1600" height="1067" loading="lazy" decoding="async" alt="Una barbería de noche, con sillones frente a los espejos" />
           <div className="lp-wrap">
             <div>
-              <h2>Con el local lleno, nadie quiere ponerse a hacer cuentas.</h2>
+              <h2>Se fue el último cliente. No&nbsp;te&nbsp;quedes haciendo cuentas.</h2>
               <p>Cada barbero registra lo que hizo cuando termina. Vos ves cuánto entró y cuánto le toca a cada uno, sin cuaderno y sin depender de la memoria.</p>
             </div>
           </div>
