@@ -6,6 +6,7 @@ Rama nueva desde `866c90a` (PR #31, sin cambios). Sin PR, sin fusionar ni public
 - **P-11 · Turno en cero.** Cerrar el día antes que el turno dejaba el turno en $0. Ahora hay una sola función que suma las ventas guardadas, cuenta las que ya cerró el día y no reescribe un turno cerrado. Repetir el cierre del día tampoco reemplaza el resumen por ceros. Las comisiones no se recalculan.
 - **Pantallas del barbero.** "Mi día" y "Mi Resumen" siguen contando las ventas después de cerrar el día. Al volver a la app se comprueba el turno antes de permitir otra venta.
 - **Cierre automático.** Configurable por barbería (activado, hora, tiempo sin uso) y apagado por defecto. Corre dentro de la base con Supabase Cron, sin direcciones públicas ni claves. Si los importes no coinciden, el turno queda abierto y el dueño ve un aviso en Inicio.
+- **Revisión propia posterior a `a7e3cdd` (no reemplaza una auditoría independiente).** R-14: un aviso sin resolver podía desaparecer del Inicio del dueño entre muchos cierres nuevos. R-15: si el turno se cerraba solo antes de medianoche, no se podía abrir otro ese día. R-16: faltaba un índice y la tarea se volvía lenta con mucho volumen. R-17: faltaban dos permisos en el script que enciende el programador. Los cuatro, corregidos y probados.
 - **Migraciones nuevas, sin aplicar:** `20261224090000_shift_close_core.sql` y `20261224100000_auto_close_shifts.sql`. Van antes que el código de esta rama.
 
 Próxima acción: **auditoría independiente de OpenAI sobre esta rama.** La publicación del PR #31 va primero y por separado.
