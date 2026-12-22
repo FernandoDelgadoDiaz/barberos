@@ -53,7 +53,7 @@ export function belongsToPreviousWorkday(startedAt: string, now: Date, tenant: A
 export function autoCloseReasonText(reason: string): string {
   switch (reason) {
     case 'economic_inconsistency': return 'Los importes de alguna atención no coinciden. Revisalas en Historial. Si no encontrás el error, pedile al barbero que cierre el turno desde su pantalla.'
-    case 'invalid_schedule': return 'La hora del cierre automático cae dentro del horario del local. Cambiala en Configuración.'
+    case 'invalid_schedule': return 'Revisá en Configuración el horario del local y la hora del cierre automático: tiene que ser con el local cerrado.'
     default: return 'No pudimos cerrarlo. Vamos a seguir intentando; si el aviso continúa, escribinos.'
   }
 }
