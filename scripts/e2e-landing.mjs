@@ -84,6 +84,7 @@ await test('las imágenes y las fuentes de la landing son propias', async () => 
   const external = s.requests.filter(u => u.host !== 'app.test' && !/^fonts\.(googleapis|gstatic)\.com$/.test(u.host) && !u.host.endsWith('supabase.test'))
   assert.deepEqual(external.map(String), [])
   assert.ok(await s.page.evaluate(() => document.fonts.check("700 40px 'Barberos Display'") && document.fonts.check("400 17px 'Barberos Text'")))
+  assert.match(await s.page.getByTestId('split-total').evaluate(el => getComputedStyle(el).fontFamily), /Barberos Numeros/)
   await s.close()
 })
 

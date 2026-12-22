@@ -170,6 +170,17 @@ export default function Landing() {
           </div>
         </section>
 
+        <section className="lp-busy">
+          <img src="/landing/foto-local-1600.webp" srcSet="/landing/foto-local-800.webp 800w, /landing/foto-local-1600.webp 1600w" sizes="(min-width:900px) 60vw, 100vw"
+            width="1600" height="1067" loading="lazy" decoding="async" alt="Una barbería con varios barberos atendiendo a la vez" />
+          <div className="lp-wrap">
+            <div>
+              <h2>Con el local lleno, nadie quiere ponerse a hacer cuentas.</h2>
+              <p>Cada barbero registra lo que hizo cuando termina. Vos ves cuánto entró y cuánto le toca a cada uno, sin cuaderno y sin depender de la memoria.</p>
+            </div>
+          </div>
+        </section>
+
         <section className="lp-section" id="producto">
           <div className="lp-wrap">
             <h2>Esto es lo que vas a ver cuando entres.</h2>
@@ -215,7 +226,10 @@ export default function Landing() {
 
         <section className="lp-section lp-barber">
           <div className="lp-wrap lp-barber-grid">
-            <div className="lp-barber-stage"><Phone shot="barbero-turno" alt="Pantalla del barbero con su turno activo, servicios, clientes y ganancia del turno" /></div>
+            <div className="lp-barber-stage">
+              <img className="lp-barber-photo" src="/landing/foto-corte-900.webp" width="900" height="600" loading="lazy" decoding="async" alt="" />
+              <Phone shot="barbero-turno" alt="Pantalla del barbero con su turno activo, servicios, clientes y ganancia del turno" />
+            </div>
             <div>
               <h2>Tu equipo también sabe cuánto lleva ganado.</h2>
               <p className="lp-lead">Cuando los dos ven el mismo número, liquidar deja de ser una discusión.</p>

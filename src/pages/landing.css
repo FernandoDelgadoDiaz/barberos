@@ -2,6 +2,7 @@
    Fuentes propias (las mismas familias de la app) para no depender de terceros. */
 @font-face{font-family:'Barberos Display';src:url('/fonts/syne-latin.woff2') format('woff2');font-weight:400 800;font-display:swap}
 @font-face{font-family:'Barberos Text';src:url('/fonts/space-grotesk-latin.woff2') format('woff2');font-weight:300 700;font-display:swap}
+@font-face{font-family:'Barberos Numeros';src:url('/fonts/inter-numeros.woff2') format('woff2');font-weight:100 900;font-display:swap}
 
 .lp{
   --ink:#0F172A;--muted:#526079;--line:#E3E9F2;--mist:#F4F7FC;--navy:#071B45;--navy-deep:#040E2B;
@@ -74,6 +75,12 @@
 .lp-hero-stage{position:relative;height:470px;background:linear-gradient(150deg,#0F3F9E,var(--navy) 42%,var(--navy-deep));display:flex;justify-content:center;align-items:flex-start;padding-top:44px;overflow:hidden;--band-h:120px;--band-1:92px;--band-2:206px;--band-3:322px}
 .lp-hero-stage .lp-phone{position:relative;width:min(272px,70vw)}
 
+/* Local en marcha: la foto se corta con el mismo ángulo de la cinta */
+.lp-busy{background:var(--navy);color:#fff;position:relative}
+.lp-busy>img{width:100%;height:clamp(270px,78vw,460px);object-fit:cover;object-position:62% 50%;clip-path:polygon(0 0,100% 0,100% calc(100% - 20vw),0 100%)}
+.lp-busy .lp-wrap{padding-top:20px;padding-bottom:64px}
+.lp-busy p{margin-top:16px;color:#CBDAF3;font-size:18px;max-width:46ch;text-wrap:pretty}
+
 /* Pantallas reales */
 .lp-screens{display:flex;gap:20px;overflow-x:auto;scroll-snap-type:x mandatory;padding:40px var(--gutter) 24px!important;scroll-padding-inline:var(--gutter);scrollbar-width:none}
 .lp-screens::-webkit-scrollbar{display:none}
@@ -98,7 +105,7 @@
 .lp-split-inputs{display:grid;gap:22px;padding:26px 22px}
 .lp-slider{display:grid;grid-template-columns:1fr auto;align-items:baseline;gap:0 12px}
 .lp-slider label{font-weight:500}
-.lp-slider output{font-weight:700;font-size:19px;font-variant-numeric:tabular-nums}
+.lp-slider output{font-family:'Barberos Numeros','Barberos Text',system-ui,sans-serif;font-weight:700;font-size:19px;font-variant-numeric:tabular-nums}
 .lp-slider input{grid-column:1/-1;-webkit-appearance:none;appearance:none;width:100%;height:44px;min-height:44px;margin:0;background:transparent;cursor:pointer}
 .lp-slider input::-webkit-slider-runnable-track{height:8px;border-radius:8px;background:linear-gradient(90deg,var(--blue) var(--fill),#DDE6F3 var(--fill))}
 .lp-slider input::-moz-range-track{height:8px;border-radius:8px;background:linear-gradient(90deg,var(--blue) var(--fill),#DDE6F3 var(--fill))}
@@ -106,7 +113,7 @@
 .lp-slider input::-moz-range-thumb{width:22px;height:22px;border-radius:50%;background:#fff;border:3px solid var(--blue)}
 .lp-split-result{background:var(--navy);color:#fff;padding:26px 22px}
 .lp-split-result p{display:grid;gap:2px;color:#C3D3EE;font-size:15px;position:relative}
-.lp-split-result strong{color:#fff;font-weight:700;font-size:clamp(24px,6.4vw,30px);line-height:1.2;letter-spacing:-.02em;font-variant-numeric:tabular-nums}
+.lp-split-result strong{color:#fff;font-family:'Barberos Numeros','Barberos Text',system-ui,sans-serif;font-weight:800;font-size:clamp(24px,6.4vw,30px);line-height:1.2;letter-spacing:-.02em;font-variant-numeric:tabular-nums}
 .lp-split-bar{height:14px;border-radius:14px;background:#fff;overflow:hidden;margin:18px 0}
 .lp-split-bar span{display:block;height:100%;background:linear-gradient(90deg,var(--band-a),var(--band-b));transition:width .18s ease-out}
 .lp-split-parts{display:grid;grid-template-columns:1fr 1fr;gap:16px}
@@ -117,8 +124,9 @@
 .lp-barber{background:#EAF2FF}
 .lp-barber-grid{display:grid;gap:44px}
 .lp-barber .lp-benefits{margin-top:32px}
-.lp-barber-stage{order:2;display:flex;justify-content:center;height:430px;overflow:hidden;margin-bottom:calc(clamp(64px,9vw,120px) * -1)}
-.lp-barber-stage .lp-phone{width:min(272px,72vw);height:max-content}
+.lp-barber-stage{order:2;position:relative;display:flex;justify-content:flex-end;height:500px;overflow:hidden;margin:0 calc(var(--gutter) * -1) calc(clamp(64px,9vw,120px) * -1);padding:72px var(--gutter) 0 0}
+.lp-barber-photo{position:absolute;inset:0;width:100%;height:100%!important;object-fit:cover;object-position:100% 50%;clip-path:polygon(0 14%,100% 0,100% 100%,0 100%)}
+.lp-barber-stage .lp-phone{position:relative;width:min(250px,56vw);height:max-content}
 
 /* Pasos */
 .lp-steps{display:grid;gap:36px;margin-top:40px!important}
@@ -132,7 +140,7 @@
 .lp-price{background:var(--mist)}
 .lp-price-grid{display:grid;gap:32px;align-items:center}
 .lp-price-card{background:#fff;border:1px solid var(--line);border-radius:24px;padding:28px 24px;box-shadow:0 24px 50px -34px #0f2a5e80}
-.lp-price-value{font-weight:700;font-size:clamp(42px,12vw,58px);line-height:1;letter-spacing:-.04em;font-variant-numeric:tabular-nums}
+.lp-price-value{font-family:'Barberos Numeros','Barberos Text',system-ui,sans-serif;font-weight:800;font-size:clamp(42px,12vw,58px);line-height:1;letter-spacing:-.04em;font-variant-numeric:tabular-nums}
 .lp-price-value span{font-weight:400;font-size:18px;letter-spacing:0;color:var(--muted);margin-left:10px}
 .lp-price-card ul{display:grid;gap:12px;margin:24px 0 26px}
 .lp-price-card li{display:flex;gap:12px}
@@ -193,8 +201,15 @@
   .lp-owner-grid{grid-template-columns:minmax(0,5fr) minmax(0,6fr);gap:72px;align-items:center}
   .lp-try{grid-template-columns:minmax(0,4fr) minmax(0,7fr);gap:64px;align-items:center}
   .lp-barber-grid{grid-template-columns:minmax(0,5fr) minmax(0,7fr);gap:72px;align-items:center}
-  .lp-barber-stage{order:0;height:560px;align-self:end}
-  .lp-barber-stage .lp-phone{width:300px}
+  .lp-busy{min-height:560px;display:grid;align-items:center;overflow:hidden}
+  .lp-busy>img{position:absolute;right:0;top:0;width:60%;height:100%;clip-path:polygon(24% 0,100% 0,100% 100%,0 100%);object-position:50% 50%}
+  .lp-busy .lp-wrap{position:relative;padding-block:88px}
+  .lp-busy .lp-wrap>div{max-width:min(440px,38vw)}
+  .lp-busy h2{font-size:clamp(30px,3.3vw,44px)}
+  .lp-barber{overflow:hidden}
+  .lp-barber-stage{order:0;height:600px;align-self:end;margin-inline:0;margin-top:calc(clamp(64px,9vw,120px) * -1);padding:96px 0 0;overflow:visible;clip-path:inset(0 -60px 0 -100vw)}
+  .lp-barber-photo{inset:0 -20px 0 auto;width:calc(100% + 20px + max(var(--gutter),(100vw - 1200px) / 2 + var(--gutter)));max-width:none!important;clip-path:polygon(0 0,100% 0,84% 100%,0 100%)}
+  .lp-barber-stage .lp-phone{width:264px;margin-right:-28px}
   .lp-price-grid{grid-template-columns:1fr minmax(0,440px);gap:72px}
   .lp-faq{grid-template-columns:minmax(0,4fr) minmax(0,7fr);gap:64px}
   .lp-close{padding:104px 0;--band-h:120px;--band-1:14%;--band-2:42%;--band-3:70%}
