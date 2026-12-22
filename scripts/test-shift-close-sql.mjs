@@ -642,6 +642,16 @@ await t('Abrir turno: si el de hoy se cerró solo, se puede abrir otro el mismo 
   assert.equal((await call('open-shift', s.barber)).status, 400)
 })
 
+await t('Horario sin cargar: el cierre automático no adivina; deja el turno abierto y avisa', async () => {
+  for (const hours of [{ open: null }, { close: null }, { open: null, close: null }]) {
+    const s = await shop({ auto: true, ...hours }), id = await shiftAt(s.barber, at('2026-12-21T16:37'))
+    const e = await evaluate(id, at('2026-12-22T02:00'))
+    assert.deepEqual([e.decision, e.reason], ['blocked', 'invalid_schedule'], JSON.stringify(hours))
+    await run(at('2026-12-22T02:00'))
+    assert.equal((await shiftOf(id)).status, 'open')
+  }
+})
+
 await t('Numeración: cerrar el día no reinicia el número de servicio del turno', async () => {
   const s = await shop(), id = await shiftAt(s.barber, new Date().toISOString())
   await sell(s.barber, s, id); await sell(s.barber, s, id)

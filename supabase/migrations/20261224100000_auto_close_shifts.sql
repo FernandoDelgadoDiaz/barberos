@@ -121,7 +121,9 @@ BEGIN
   IF p_now < due_at THEN
     decision := 'wait'; reason := 'not_due';
   -- La hora de cierre tiene que caer con el local cerrado (contempla horarios nocturnos).
-  ELSIF v_tenant.opening_time = v_tenant.closing_time
+  -- Sin horario cargado no se puede saber: tampoco se cierra.
+  ELSIF v_tenant.opening_time IS NULL OR v_tenant.closing_time IS NULL
+     OR v_tenant.opening_time = v_tenant.closing_time
      OR (v_tenant.opening_time < v_tenant.closing_time AND v_time >= v_tenant.opening_time AND v_time < v_tenant.closing_time)
      OR (v_tenant.opening_time > v_tenant.closing_time AND (v_time >= v_tenant.opening_time OR v_time < v_tenant.closing_time)) THEN
     decision := 'blocked'; reason := 'invalid_schedule';
