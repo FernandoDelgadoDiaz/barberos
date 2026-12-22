@@ -4,6 +4,7 @@ import { useTenantStore } from '../../stores/tenantStore'
 import { supabase } from '../../config/supabase'
 import { useServiceLogsRealtime } from '../../hooks/useRealtime'
 import { ExpandableBarberCard, cleanName } from '../../components/owner/ExpandableBarberCard'
+import { ShiftCloseNotices } from '../../components/owner/ShiftCloseNotices'
 import { GraceBanner } from '../../components/GraceBanner'
 import type { ServiceLog, Profile, DailyExpense } from '../../types'
 import { isRealService } from '../../types'
@@ -487,6 +488,9 @@ export function LivePanel() {
         <span className={`premium-live-hours-dot ${hoursStatus.withinHours ? 'within' : 'outside'}`} aria-hidden="true" />
         <span>{hoursStatus.label}</span>
       </div>
+
+      {/* undefined: la base todavía no tiene el cierre automático. */}
+      {tenantId && tenant?.auto_close_enabled !== undefined && <ShiftCloseNotices tenantId={tenantId} />}
 
       {/* Daily revenue summary. */}
       <div style={{ margin: '0 16px' }}>
