@@ -1,7 +1,7 @@
 # Barberos — Endurecimiento precomercial
 
 ## Estado (22/12/2026, `feature/automatic-shift-close`: P-11 y cierre automático)
-Rama nueva desde `866c90a` (PR #31, sin cambios). Sin PR, sin fusionar ni publicar; ninguna migración aplicada, ningún programador activado y ningún dato real modificado. Detalle técnico, publicación y reversión: `docs/AUTO_CLOSE.md`.
+**El PR #31 ya está en producción** desde el 22/12/2026 (`a0abac4`, con `void_attention_cents` y `signup_hourly_cap` aplicadas; la prueba de 15 días no). Lo que sigue es de esta rama, creada desde `866c90a`: sin PR, sin fusionar ni publicar; sus migraciones no están aplicadas y el programador no está activado. Detalle técnico, publicación y reversión: `docs/AUTO_CLOSE.md`.
 
 - **P-11 · Turno en cero.** Cerrar el día antes que el turno dejaba el turno en $0. Ahora hay una sola función que suma las ventas guardadas, cuenta las que ya cerró el día y no reescribe un turno cerrado. Repetir el cierre del día tampoco reemplaza el resumen por ceros. Las comisiones no se recalculan.
 - **Pantallas del barbero.** "Mi día" y "Mi Resumen" siguen contando las ventas después de cerrar el día. Al volver a la app se comprueba el turno antes de permitir otra venta.
@@ -9,7 +9,7 @@ Rama nueva desde `866c90a` (PR #31, sin cambios). Sin PR, sin fusionar ni public
 - **Revisión propia posterior a `a7e3cdd` (no reemplaza una auditoría independiente).** R-14: un aviso sin resolver podía desaparecer del Inicio del dueño entre muchos cierres nuevos. R-15: si el turno se cerraba solo antes de medianoche, no se podía abrir otro ese día. R-16: faltaba un índice y la tarea se volvía lenta con mucho volumen. R-17: faltaban dos permisos en el script que enciende el programador. R-18: sin horario del local cargado, el cierre automático podía cerrar con el local abierto; ahora no cierra y avisa. Los cinco, corregidos y probados.
 - **Migraciones nuevas, sin aplicar:** `20261224090000_shift_close_core.sql` y `20261224100000_auto_close_shifts.sql`. Van antes que el código de esta rama.
 
-Próxima acción: **auditoría independiente de OpenAI sobre esta rama.** La publicación del PR #31 va primero y por separado.
+Próxima acción: **auditoría independiente de OpenAI sobre esta rama.** Hasta publicarla, en producción hay que cerrar primero el turno y después el día.
 
 ## Estado anterior (22/12/2026, cierre técnico definitivo)
 Sobre la auditoría final de OpenAI a `b172421`. Sin fusionar ni publicar; ninguna migración aplicada. Después de esto el desarrollo queda congelado hasta la publicación autorizada.
