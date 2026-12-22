@@ -23,7 +23,7 @@ const CASE83 = [[21000, 10500], [21000, 10500], [21000, 10500], [20000, 20000]]
 
 const browser = await chromium.launch(process.env.CHROMIUM_PATH ? { executablePath: process.env.CHROMIUM_PATH } : { channel: 'chrome' })
 
-/** state.tables es la "base": los filtros eq/in de PostgREST se aplican de verdad. */
+/** state.tables es la "base": los filtros eq/in/gte de PostgREST se aplican de verdad. */
 async function open(path, profile, tables, { functions = {}, width = 390, height = 844 } = {}) {
   const context = await browser.newContext({ viewport: { width, height }, deviceScaleFactor: 2, isMobile: width < 700, hasTouch: true, baseURL: 'http://app.test' })
   const now = Math.floor(Date.now() / 1000)
@@ -48,6 +48,7 @@ async function open(path, profile, tables, { functions = {}, width = 390, height
     if (req.method() === 'PATCH') { state.updates.push([table, req.postDataJSON()]); Object.assign(state.tables[table][0], req.postDataJSON()); return route.fulfill({ json: state.tables[table][0] }) }
     let rows = (state.tables[table] || []).filter(r => [...url.searchParams].every(([k, v]) => {
       if (v.startsWith('eq.')) return String(r[k]) === v.slice(3)
+      if (v.startsWith('gte.')) return Date.parse(r[k]) >= Date.parse(v.slice(4))
       if (v.startsWith('in.(')) return v.slice(4, -1).split(',').map(x => x.replace(/"/g, '')).includes(String(r[k]))
       return true
     }))
@@ -200,6 +201,17 @@ await t('Inicio del dueño: avisa del turno que sigue abierto y del que se cerr�
   assert.match(texts[1], /El turno de Nico se cerró solo[\s\S]*4 servicios y \$83\.000/)
   assert.equal(await noOverflow(page), true)
   await shot(page, 'dueno-avisos')
+})
+
+await t('Un aviso sin resolver no desaparece aunque después haya muchos cierres automáticos', ['/owner/live', OWNER, {
+  profiles: [OWNER, BARBER],
+  shifts: [shift({ id: 'sh2' })],
+  // Como los devuelve la base: del más nuevo al más viejo. El pendiente es el último.
+  shift_close_events: [...Array.from({ length: 35 }, (_, i) => event({ id: 'v' + i, shift_id: 'viejo' + i, created_at: ago(30 + i) })), event({ id: 'e2', shift_id: 'sh2', kind: 'attention_needed', reason: 'economic_inconsistency', created_at: ago(100) })],
+}], async ({ page }) => {
+  const items = page.locator('.premium-shift-notice')
+  await items.first().waitFor()
+  assert.match((await items.allInnerTexts()).join(' | '), /^El turno de Nico sigue abierto[\s\S]*cierre el turno desde su pantalla/)
 })
 
 await t('Si los avisos fallan, el Inicio del dueño funciona igual', ['/owner/live', OWNER, {}], async ({ page, state }) => {

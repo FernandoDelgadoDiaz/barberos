@@ -52,7 +52,7 @@ export function belongsToPreviousWorkday(startedAt: string, now: Date, tenant: A
 /** Por qué un turno quedó abierto, en palabras del dueño. */
 export function autoCloseReasonText(reason: string): string {
   switch (reason) {
-    case 'economic_inconsistency': return 'Los importes de alguna atención no coinciden. Revisá las atenciones de ese turno en Historial.'
+    case 'economic_inconsistency': return 'Los importes de alguna atención no coinciden. Revisalas en Historial. Si no encontrás el error, pedile al barbero que cierre el turno desde su pantalla.'
     case 'invalid_schedule': return 'La hora del cierre automático cae dentro del horario del local. Cambiala en Configuración.'
     default: return 'No pudimos cerrarlo. Vamos a seguir intentando; si el aviso continúa, escribinos.'
   }

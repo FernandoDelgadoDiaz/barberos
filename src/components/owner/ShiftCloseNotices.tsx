@@ -19,30 +19,34 @@ export function ShiftCloseNotices({ tenantId }: { tenantId: string }) {
   useEffect(() => {
     let alive = true
     const load = async () => {
-      const { data: events, error } = await supabase
-        .from('shift_close_events')
-        .select('id, tenant_id, shift_id, barber_id, kind, reason, shift_started_at, total_services, total_revenue, created_at')
-        .eq('tenant_id', tenantId)
-        .order('created_at', { ascending: false })
-        .limit(30)
-      if (error || !events) return
-      const rows = events as ShiftCloseEvent[]
-      if (rows.length === 0) { if (alive) setNotices([]); return }
-      const [{ data: open }, { data: people }] = await Promise.all([
+      const columns = 'id, tenant_id, shift_id, barber_id, kind, reason, shift_started_at, total_services, total_revenue, created_at'
+      const [{ data: open, error: openError }, { data: closed, error }] = await Promise.all([
         supabase.from('shifts').select('id').eq('tenant_id', tenantId).in('status', ['open', 'paused']),
-        supabase.from('profiles').select('id, display_name').eq('tenant_id', tenantId),
+        supabase.from('shift_close_events').select(columns).eq('tenant_id', tenantId).eq('kind', 'auto_closed')
+          .gte('created_at', new Date(Date.now() - DAY_MS).toISOString())
+          .order('created_at', { ascending: false }).limit(30),
       ])
-      const stillOpen = new Set((open ?? []).map(s => s.id as string))
+      if (openError || error) return
+      const openIds = (open ?? []).map(s => s.id as string)
+      // Los pendientes se buscan por turno abierto: uno viejo no se pierde entre cierres nuevos.
+      let pending: ShiftCloseEvent[] = []
+      if (openIds.length > 0) {
+        const { data, error: pendingError } = await supabase.from('shift_close_events').select(columns)
+          .eq('tenant_id', tenantId).eq('kind', 'attention_needed').in('shift_id', openIds)
+          .order('created_at', { ascending: false })
+        if (pendingError) return
+        pending = data as ShiftCloseEvent[]
+      }
+      const rows = [...pending, ...(closed as ShiftCloseEvent[])]
+      if (rows.length === 0) { if (alive) setNotices([]); return }
+      const { data: people } = await supabase.from('profiles').select('id, display_name').eq('tenant_id', tenantId)
       const names = new Map((people ?? []).map(p => [p.id as string, p.display_name as string]))
-      const since = Date.now() - DAY_MS
       const seen = new Set<string>()
       const visible = rows.filter(e => {
-        const relevant = e.kind === 'attention_needed' ? stillOpen.has(e.shift_id) : new Date(e.created_at).getTime() >= since
-        if (!relevant || seen.has(e.shift_id)) return false // un aviso por turno: el más reciente
+        if (seen.has(e.shift_id)) return false // un aviso por turno: el más reciente
         seen.add(e.shift_id)
         return true
       })
-      visible.sort((a, b) => Number(b.kind === 'attention_needed') - Number(a.kind === 'attention_needed'))
       if (alive) setNotices(visible.map(e => ({ ...e, barberName: names.get(e.barber_id) ?? 'un barbero' })))
     }
     const refresh = () => { void load().catch(err => console.warn('Avisos de cierre no disponibles:', err)) }
