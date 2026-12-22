@@ -1,6 +1,16 @@
 # Barberos — Endurecimiento precomercial
 
-## Estado (22/12/2026, cierre técnico definitivo)
+## Estado (22/12/2026, `feature/automatic-shift-close`: P-11 y cierre automático)
+Rama nueva desde `866c90a` (PR #31, sin cambios). Sin PR, sin fusionar ni publicar; ninguna migración aplicada, ningún programador activado y ningún dato real modificado. Detalle técnico, publicación y reversión: `docs/AUTO_CLOSE.md`.
+
+- **P-11 · Turno en cero.** Cerrar el día antes que el turno dejaba el turno en $0. Ahora hay una sola función que suma las ventas guardadas, cuenta las que ya cerró el día y no reescribe un turno cerrado. Repetir el cierre del día tampoco reemplaza el resumen por ceros. Las comisiones no se recalculan.
+- **Pantallas del barbero.** "Mi día" y "Mi Resumen" siguen contando las ventas después de cerrar el día. Al volver a la app se comprueba el turno antes de permitir otra venta.
+- **Cierre automático.** Configurable por barbería (activado, hora, tiempo sin uso) y apagado por defecto. Corre dentro de la base con Supabase Cron, sin direcciones públicas ni claves. Si los importes no coinciden, el turno queda abierto y el dueño ve un aviso en Inicio.
+- **Migraciones nuevas, sin aplicar:** `20261224090000_shift_close_core.sql` y `20261224100000_auto_close_shifts.sql`. Van antes que el código de esta rama.
+
+Próxima acción: **auditoría independiente de OpenAI sobre esta rama.** La publicación del PR #31 va primero y por separado.
+
+## Estado anterior (22/12/2026, cierre técnico definitivo)
 Sobre la auditoría final de OpenAI a `b172421`. Sin fusionar ni publicar; ninguna migración aplicada. Después de esto el desarrollo queda congelado hasta la publicación autorizada.
 
 - **R-8 · Reversión exacta de la anulación.** En producción la función se aplicó sin los comentarios del archivo, así que reaplicar la migración original deja otra huella. Ahora se toma en T0 una copia exacta, solo lectura (`scripts/release/capture-void-attention.sql`), con definición, propietario y permisos, y se guarda en privado. Es la reversión. El ensayo parte de la huella de producción y comprueba que la copia la restaura, también si cambiaron el propietario o los permisos.

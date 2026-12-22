@@ -70,3 +70,7 @@ Tiempo estimado: de 45 a 60 minutos, más la observación de la primera atenció
 - **Tope después del servidor nuevo, y antes que el código al revertir:** ver el punto 3 de la reversión.
 - **Anulación en centavos y código juntos, en la ventana:** la función nueva tiene la misma firma, los mismos permisos y la misma respuesta. Con importes enteros y 50 % / 100 % da lo mismo que la anterior: escenario «La Barbería (pesos enteros)» de `test-void-attention-sql.mjs`. Se aplican sin anulaciones en el medio.
 - **P-2 aparte:** solo cambia lecturas. Se aplica y se verifica por separado.
+
+## Después de esta publicación
+
+El cierre de turnos (P-11) y el cierre automático se publican aparte, con su propia autorización: orden, activación y reversión en `docs/AUTO_CLOSE.md`. Sus archivos en esta carpeta son `auto-close-*.sql`, `revert-auto-close.sql` y `revert-shift-close-core.sql`.
