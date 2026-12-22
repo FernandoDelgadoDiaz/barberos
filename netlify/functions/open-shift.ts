@@ -187,7 +187,7 @@ export const handler = async (event: NetlifyFunctionEvent) => {
 
     const { data: todayShift, error: todayShiftError } = await supabase
       .from('shifts')
-      .select('id, status, started_at')
+      .select('id, status, started_at, close_source')
       .eq('barber_id', body.barber_id)
       .eq('tenant_id', tenantId)
       .gte('started_at', todayStart)
@@ -205,7 +205,8 @@ export const handler = async (event: NetlifyFunctionEvent) => {
       }
     }
 
-    if (todayShift && !belongsToPreviousWorkday(todayShift.started_at, new Date(), tenantStatus)) {
+    // Un turno que cerró el sistema no impide seguir trabajando ese día.
+    if (todayShift && todayShift.close_source !== 'auto' && !belongsToPreviousWorkday(todayShift.started_at, new Date(), tenantStatus)) {
       return {
         statusCode: 400,
         headers,

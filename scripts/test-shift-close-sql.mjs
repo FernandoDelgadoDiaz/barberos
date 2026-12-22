@@ -631,6 +631,17 @@ await t('Abrir turno: devuelve el activo de otro día (también pausado) y no cr
   assert.equal((await call('open-shift', s.barber)).status, 400, 'sigue siendo un turno por día')
 })
 
+await t('Abrir turno: si el de hoy se cerró solo, se puede abrir otro el mismo día; si lo cerró la persona, no', async () => {
+  const s = await shop({ auto: true, time: '23:00' }), id = await shiftAt(s.barber, new Date().toISOString())
+  await q(`update shifts set status = 'closed', closed_at = now(), close_source = 'auto' where id = $1`, [id])
+  const r = await call('open-shift', s.barber)
+  assert.equal(r.status, 200, JSON.stringify(r.body))
+  assert.notEqual(r.body.shift.id, id)
+  assert.equal((await sell(s.barber, s, r.body.shift.id)).status, 200, 'el cliente que llegó tarde se puede cobrar')
+  await closeShift(s.barber, r.body.shift.id)
+  assert.equal((await call('open-shift', s.barber)).status, 400)
+})
+
 await t('Numeración: cerrar el día no reinicia el número de servicio del turno', async () => {
   const s = await shop(), id = await shiftAt(s.barber, new Date().toISOString())
   await sell(s.barber, s, id); await sell(s.barber, s, id)

@@ -38,7 +38,7 @@ La hora de cierre es **la primera vez que el reloj del local la marca después d
 
 Ejemplo con cierre a las 02:00 y 90 minutos: última venta 00:45, cierre desde las 02:15.
 
-Un turno pausado también se cierra: la pausa cuenta como actividad. Los avisos aparecen en el Inicio del dueño y se van solos cuando el turno se cierra. Con el cierre automático activado, quien abrió turno después de medianoche puede abrir el de la jornada siguiente el mismo día calendario; si está apagado, sigue habiendo un turno por día.
+Un turno pausado también se cierra: la pausa cuenta como actividad. Los avisos aparecen en el Inicio del dueño y se van solos cuando el turno se cierra. Con el cierre automático activado, quien abrió turno después de medianoche puede abrir el de la jornada siguiente el mismo día calendario; si está apagado, sigue habiendo un turno por día. Si el turno de hoy lo cerró el sistema (por ejemplo, a las 23:00) y llega otro cliente, se puede abrir uno nuevo; si lo cerró la persona, no. El turno nuevo empieza su propio conteo de atenciones, como cualquier turno.
 
 **Cierre manual con inconsistencias:** se permite, como siempre. Suma lo guardado y deja el detalle en el registro del servidor.
 
