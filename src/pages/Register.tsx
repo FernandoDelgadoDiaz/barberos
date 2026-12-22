@@ -301,15 +301,16 @@ export function Register() {
               <label>Apertura<input type="time" value={draft.opening} onChange={e => patch({ opening: e.target.value })} required /></label>
               <label>Cierre<input type="time" value={draft.closing} onChange={e => patch({ closing: e.target.value })} required /></label>
             </div>
-            <fieldset><legend>¿Cómo trabajás?</legend>
+            <fieldset><legend>¿Vos también cortás?</legend>
               {([
-                ['manager', 'Solo administro', 'Otros barberos realizan los servicios.'],
-                ['barber_rules', 'También corto cabello', 'Mis servicios usan las reglas generales.'],
-                ['barber_owner100', 'También soy barbero y conservo mis servicios', 'El 100% de mis propios servicios queda para mí.']
+                ['manager', 'No, solo administro', 'Los servicios los hacen tus barberos.'],
+                ['barber_owner100', 'Sí, y lo que corto es todo mío', 'Tus cortes no llevan comisión: te queda el 100%.'],
+                ['barber_rules', 'Sí, y cobro comisión como un barbero más', 'Cada corte tuyo se reparte entre vos y la barbería, con los mismos porcentajes que tu equipo.']
               ] as const).map(([value, name, hint]) => <label className="reg-choice" key={value}>
                 <input type="radio" name="owner_mode" checked={draft.mode === value} onChange={() => patch({ mode: value })} />
                 <span><strong>{name}</strong><small>{hint}</small></span>
               </label>)}
+              <p className="reg-hint">Si después cambia, lo ajustás desde Barberos en tu panel.</p>
             </fieldset>
           </div>}
           {draft.step === 1 && <div className="reg-fields">

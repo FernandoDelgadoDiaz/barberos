@@ -131,7 +131,10 @@ try {
   await scenario('Public registration four steps submit exact configuration, then explicit guide link',{session:false},async(page,state)=>{
     await page.goto('/register')
     await page.getByLabel('Nombre de tu barbería').fill('Synthetic shop')
-    await page.getByRole('radio',{name:/Solo administro/}).check()
+    for (const [name,mode] of [[/lo que corto es todo mío/,'barber_owner100'],[/cobro comisión como un barbero más/,'barber_rules'],[/No, solo administro/,'manager']]) {
+      await page.getByRole('radio',{name}).check()
+      await page.waitForFunction(m=>JSON.parse(sessionStorage.getItem('barberos-registration-setup-v1')||'{}').mode===m,mode,{timeout:5000})
+    }
     await page.getByRole('button',{name:'Continuar',exact:true}).click()
     await page.getByLabel('Precio en pesos ($)',{exact:true}).fill('12000')
     await page.getByRole('button',{name:'Continuar',exact:true}).click()
@@ -177,7 +180,7 @@ try {
     }
     await page.goto('/register')
     for (const step of ['Nombre de tu barbería']) await page.getByLabel(step).fill('Synthetic shop')
-    await page.getByRole('radio',{name:/Solo administro/}).check()
+    await page.getByRole('radio',{name:/No, solo administro/}).check()
     await page.getByRole('button',{name:'Continuar',exact:true}).click()
     await page.getByLabel('Precio en pesos ($)',{exact:true}).fill('12000')
     await page.getByRole('button',{name:'Continuar',exact:true}).click()
@@ -194,7 +197,7 @@ try {
   await scenario('Verificación de correo activada: el alta pide confirmar y se puede reenviar',{session:false,verification:'pending'},async(page,state)=>{
     await page.goto('/register')
     await page.getByLabel('Nombre de tu barbería').fill('Synthetic shop')
-    await page.getByRole('radio',{name:/Solo administro/}).check()
+    await page.getByRole('radio',{name:/No, solo administro/}).check()
     await page.getByRole('button',{name:'Continuar',exact:true}).click()
     await page.getByLabel('Precio en pesos ($)',{exact:true}).fill('12000')
     await page.getByRole('button',{name:'Continuar',exact:true}).click()
@@ -219,7 +222,7 @@ try {
   const completeRegistration=async page=>{
     await page.goto('/register')
     await page.getByLabel('Nombre de tu barbería').fill('Synthetic shop')
-    await page.getByRole('radio',{name:/Solo administro/}).check()
+    await page.getByRole('radio',{name:/No, solo administro/}).check()
     await page.getByRole('button',{name:'Continuar',exact:true}).click()
     await page.getByLabel('Precio en pesos ($)',{exact:true}).fill('12000')
     await page.getByRole('button',{name:'Continuar',exact:true}).click()
