@@ -52,7 +52,7 @@ try {
       assert.equal(await faq.count(), 1, `${where}: la pregunta sobre el costo existe`)
       assert.doesNotMatch(await faq.innerText(), terms, `${where}: preguntas frecuentes sin importe ni días`)
       const buttons = await page.locator('.lp-btn').allInnerTexts()
-      assert.ok(buttons.length >= 4)
+      assert.ok(buttons.length >= 3)
       for (const text of buttons) assert.doesNotMatch(text, terms, `${where}: botón "${text}"`)
       for (const text of await page.locator('.lp-hero small, .lp-close small').allInnerTexts()) assert.doesNotMatch(text, terms, `${where}: texto de confianza`)
       // Y en ninguna otra parte de la página (los importes del ejemplo no coinciden).

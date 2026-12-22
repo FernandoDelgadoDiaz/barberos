@@ -11,6 +11,9 @@ const DIST = resolve(process.argv[2] || 'dist-e2e')
 const MIME = { '.js': 'text/javascript', '.css': 'text/css', '.html': 'text/html', '.png': 'image/png', '.jpg': 'image/jpeg', '.webp': 'image/webp', '.woff2': 'font/woff2', '.svg': 'image/svg+xml' }
 const commercial = readFileSync('src/config/commercial.ts', 'utf8')
 const CONFIRMED = /const CONFIRMED = true/.test(commercial)
+const DAYS = Number(commercial.match(/trialDays: (\d+)/)[1])
+const PRICE = '$' + Number(commercial.match(/monthlyPriceArs: (\d+)/)[1]).toLocaleString('es-AR')
+const CTA = CONFIRMED ? `Probar ${DAYS} días gratis` : 'Probar gratis'
 
 const browser = await chromium.launch(process.env.CHROMIUM_PATH ? { executablePath: process.env.CHROMIUM_PATH } : { channel: 'chrome' })
 async function open(width, path = '/', extra = {}) {
@@ -48,7 +51,7 @@ await Promise.all([360, 390, 430, 768, 1280, 1440].map(width => test(`${width}px
     assert.ok(box && box.x >= 0 && box.x + box.width <= width && box.height >= 44, `${name} visible y táctil`)
   }
   // La acción principal se ve sin desplazar.
-  const cta = await page.locator('.lp-hero').getByRole('link', { name: 'Probar gratis' }).boundingBox()
+  const cta = await page.locator('.lp-hero').getByRole('link', { name: CTA }).boundingBox()
   assert.ok(cta.y + cta.height < page.viewportSize().height, 'acción principal en la primera pantalla')
   await page.evaluate(async () => {
     document.querySelectorAll('img').forEach(i => { i.loading = 'eager' })
@@ -61,19 +64,20 @@ await Promise.all([360, 390, 430, 768, 1280, 1440].map(width => test(`${width}px
 await test('los enlaces llevan al ingreso y al registro', async () => {
   const s = await open(390)
   assert.equal(await s.page.locator('header').getByRole('link', { name: 'Ingresar' }).getAttribute('href'), '/login')
-  for (const link of await s.page.getByRole('link', { name: 'Probar gratis' }).all()) assert.equal(await link.getAttribute('href'), '/register')
+  const links = await s.page.getByRole('link', { name: /^Probar/ }).all()
+  assert.ok(links.length >= 3)
+  for (const link of links) assert.equal(await link.getAttribute('href'), '/register')
   await s.page.locator('header').getByRole('link', { name: 'Ingresar' }).tap()
   await s.page.locator('#email').waitFor()
   await s.close()
 })
 
-await test('el encabezado dice el beneficio económico', async () => {
+await test('la portada pregunta cuánto quedó y dice las condiciones', async () => {
   const s = await open(390)
   const hero = s.page.locator('.lp-hero')
-  assert.equal((await hero.locator('h1').innerText()).replace(/\s+/g, ' '), 'Tu barbería bajo control.')
-  assert.equal(await hero.locator('p').innerText(), 'Sabé cuánto entró, cuánto le toca a cada barbero y cuánto te queda a vos.')
-  assert.deepEqual(await hero.locator('.lp-cta a').allInnerTexts(), ['Probar gratis', 'Ver cómo funciona'])
-  if (!CONFIRMED) assert.equal(await hero.locator('small').innerText(), 'Sin tarjeta para empezar.')
+  assert.equal((await hero.locator('h1').innerText()).replace(/\s+/g, ' '), '¿Cuánto te quedó hoy?')
+  assert.equal(await hero.locator('.lp-hero-main > small').innerText(), CONFIRMED ? `Sin tarjeta. Después, ${PRICE} por mes.` : 'Sin tarjeta para empezar.')
+  if (CONFIRMED) assert.match(await s.page.getByTestId('landing-price').innerText(), new RegExp(`\\${PRICE}[\\s\\S]*primeros ${DAYS} días`))
   await s.close()
 })
 
@@ -100,7 +104,7 @@ await test('las imágenes y las fuentes de la landing son propias', async () => 
   const external = s.requests.filter(u => u.host !== 'app.test' && !/^fonts\.(googleapis|gstatic)\.com$/.test(u.host) && !u.host.endsWith('supabase.test'))
   assert.deepEqual(external.map(String), [])
   assert.ok(await s.page.evaluate(() => document.fonts.check("700 40px 'Barberos Display'") && document.fonts.check("400 17px 'Barberos Text'")))
-  assert.match(await s.page.getByTestId('split-total').evaluate(el => getComputedStyle(el).fontFamily), /Barberos Numeros/)
+  assert.match(await s.page.getByTestId('live-owner').evaluate(el => getComputedStyle(el).fontFamily), /Barberos Numeros/)
   await s.close()
 })
 
@@ -120,19 +124,52 @@ await test('cada foto tiene su origen y su licencia documentados', async () => {
   await s.close()
 })
 
-await test('la cuenta de ejemplo siempre cierra', async () => {
-  const s = await open(390)
-  const read = async id => Number((await s.page.getByTestId(id).innerText()).replace(/\D/g, ''))
-  for (const [clients, price, pct] of [['10', '14000', '50'], ['7', '13500', '55'], ['25', '40000', '100'], ['1', '5000', '0']]) {
-    await s.page.locator('#lp-clients').fill(clients)
-    await s.page.locator('#lp-price').fill(price)
-    await s.page.locator('#lp-pct').fill(pct)
-    const [total, barber, owner] = [await read('split-total'), await read('split-barber'), await read('split-owner')]
-    assert.equal(total, clients * price)
-    assert.equal(barber, Math.round(total * pct / 100))
-    assert.equal(barber + owner, total)
+await test('el cierre en vivo siempre cierra, también al cambiar el porcentaje y al anular', async () => {
+  const s = await open(390, '/', { reducedMotion: 'reduce' })
+  const { page } = s
+  const number = text => Number(text.replace(/\D/g, ''))
+  const read = async id => number(await page.getByTestId(id).innerText())
+  const barbers = async () => (await page.getByTestId('live-barber').allInnerTexts()).map(number).reduce((a, b) => a + b, 0)
+  const key = name => page.locator('.lp-keys').getByRole('button', { name })
+  const check = async (total, owner) => {
+    await page.waitForFunction(n => Number(document.querySelector('[data-testid=live-owner]').textContent.replace(/\D/g, '')) === n, owner)
+    assert.equal(await read('live-total'), total)
+    assert.equal(await barbers() + owner, total, 'barberos + dueño = cobrado')
+    assert.equal(await read('live-cash') + await read('live-transfer'), total, 'efectivo + transferencia = cobrado')
   }
+  await check(0, 0)
+  assert.ok(await page.getByRole('button', { name: 'Anular la última' }).isDisabled())
+  await key(/^Corte \$/).tap(); await check(14000, 7000)
+  await key(/^Corte y barba/).tap(); await check(33000, 16500)
+  // El porcentaje nuevo vale desde la próxima: lo ya registrado no se mueve.
+  await page.getByRole('button', { name: 'Subir 5 puntos' }).tap()
+  assert.equal(await page.getByTestId('live-pct').innerText(), '55 %')
+  await check(33000, 16500)
+  await key(/^Barba/).tap(); await check(42000, 16500 + 4050)
+  await page.getByText('Listo. Esto ya no lo hacés más a mano.').waitFor()
+  await page.getByRole('button', { name: 'Anular la última' }).tap(); await check(33000, 16500)
+  // Tiene un tope, y el importe más largo entra en la pantalla.
+  for (let i = 0; i < 38; i++) await key(/^Corte y barba/).tap()
+  assert.ok(await key(/^Corte y barba/).isDisabled())
+  const [right, width] = await page.evaluate(() => { const range = document.createRange(); range.selectNodeContents(document.querySelector('.lp-answer')); return [range.getBoundingClientRect().right, document.documentElement.clientWidth] })
+  assert.ok(right <= width, `el importe se sale: ${right} de ${width}`)
+  assert.equal(await page.evaluate(() => document.querySelector('.lp-hero').scrollLeft), 0)
   await s.close()
+})
+
+await test('el poste gira al cargar una atención y vuelve a la foto', async () => {
+  const s = await open(390)
+  const { page, requests } = s
+  await page.waitForFunction(() => performance.getEntriesByName(new URL('/landing/poste-giro.webp', location.href).href).length > 0)
+  await page.waitForTimeout(500)
+  await page.locator('.lp-keys button').first().tap()
+  await page.waitForFunction(() => document.querySelector('.lp-pole canvas').style.opacity === '1')
+  await page.waitForFunction(() => document.querySelector('.lp-pole canvas').style.opacity === '0')
+  await s.close()
+  const still = await open(390, '/', { reducedMotion: 'reduce' })
+  await still.page.waitForLoadState('load')
+  assert.ok(requests.some(u => u.pathname.endsWith('poste-giro.webp')) && !still.requests.some(u => u.pathname.endsWith('poste-giro.webp')), 'con movimiento reducido no se baja el giro')
+  await still.close()
 })
 
 await test('con movimiento reducido no hay animaciones', async () => {
@@ -181,7 +218,6 @@ async function focusAndTouch(page, where) {
       // El aro va separado del control: se compara con el fondo que lo rodea.
       let bg = 'rgb(255,255,255)'
       for (let n = el.parentElement; n; n = n.parentElement) {
-        if (n.matches('.lp-close')) { bg = 'rgb(15,63,158)'; break } // punto más claro de su degradado
         const c = getComputedStyle(n).backgroundColor
         if (!/, 0\)$/.test(c)) { bg = c; break }
       }
