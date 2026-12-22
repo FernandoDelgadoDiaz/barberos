@@ -4,6 +4,7 @@ import { useTenantStore } from '../../stores/tenantStore'
 import { supabase } from '../../config/supabase'
 import type { ServiceCatalog } from '../../types'
 import { summarizeActiveServices } from '../../utils/serviceCatalogSummary'
+import { centsToAmount, parsePriceInput } from '../../utils/money'
 
 // =============================================================================
 // Palette — slate + blue (consistent with Barbers / LivePanel / Metrics / History)
@@ -166,13 +167,15 @@ export function Services() {
     }
 
     // Validación numérica
-    const basePrice = parseFloat(formData.base_price)
+    // Misma regla que el alta y el servidor: al menos $0,01 y hasta dos decimales.
+    const priceCents = parsePriceInput(String(formData.base_price))
     // Productos no tienen duración: se persiste 0
     const durationMin = isProduct ? 0 : parseInt(formData.duration_min)
-    if (isNaN(basePrice) || basePrice < 0) {
-      setError('El precio debe ser un número válido y mayor o igual a 0')
+    if (priceCents === null) {
+      setError('El precio debe ser de al menos $0,01, con hasta dos decimales')
       return
     }
+    const basePrice = centsToAmount(priceCents)
     if (!isProduct && (isNaN(durationMin) || durationMin <= 0)) {
       setError('La duración debe ser un número entero positivo')
       return

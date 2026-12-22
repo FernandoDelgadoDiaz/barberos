@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
+import { LEGAL_READY } from '../legal/legal';
 import { motion, AnimatePresence, useInView } from 'framer-motion';
 import type { Variants } from 'framer-motion';
 
@@ -192,7 +193,7 @@ const Landing = () => {
           {/* Logo */}
           <div style={{ display: 'flex', alignItems: 'center', gap: '10px' }}>
             <div style={{ width: '26px', height: '26px', backgroundColor: '#E63030', borderRadius: '5px', flexShrink: 0 }} />
-            <span style={{ color: '#ffffff', fontWeight: 700, fontSize: '17px', whiteSpace: 'nowrap' }}>Aliada Barberías</span>
+            <span style={{ color: '#ffffff', fontWeight: 700, fontSize: '17px', whiteSpace: 'nowrap' }}>Barberos</span>
           </div>
 
           {/* Desktop links */}
@@ -917,7 +918,7 @@ const Landing = () => {
           <div style={{ display: 'flex', alignItems: 'flex-start', gap: '12px', marginBottom: '48px' }}>
             <div style={{ width: '26px', height: '26px', backgroundColor: '#E63030', borderRadius: '5px', flexShrink: 0, marginTop: '2px' }} />
             <div>
-              <div style={{ color: '#ffffff', fontWeight: 700, fontSize: '17px', marginBottom: '4px' }}>Aliada Barberías</div>
+              <div style={{ color: '#ffffff', fontWeight: 700, fontSize: '17px', marginBottom: '4px' }}>Barberos</div>
               <div style={{ color: '#444', fontSize: '13px' }}>Sistema de gestión profesional para barberías.</div>
             </div>
           </div>
@@ -944,13 +945,14 @@ const Landing = () => {
                   <a key="r" href="/register" style={{ ...footerLinkStyle, textDecoration: 'none' }}>Registro</a>,
                 ],
               },
-              {
+              // P-7: los enlaces legales aparecen solo cuando los textos están completos y aprobados.
+              ...(LEGAL_READY ? [{
                 title: 'Legal',
                 items: [
-                  <span key="t" style={footerLinkStyle}>Términos</span>,
-                  <span key="p" style={footerLinkStyle}>Privacidad</span>,
+                  <a key="t" href="/terminos" style={{ ...footerLinkStyle, textDecoration: 'none' }}>Términos</a>,
+                  <a key="p" href="/privacidad" style={{ ...footerLinkStyle, textDecoration: 'none' }}>Privacidad</a>,
                 ],
-              },
+              }] : []),
             ].map((col) => (
               <div key={col.title}>
                 <h4 style={{ color: '#ffffff', fontWeight: 600, fontSize: '13px', marginBottom: '16px', letterSpacing: '0.05em' }}>
@@ -964,7 +966,7 @@ const Landing = () => {
           </div>
 
           <div style={{ borderTop: '1px solid #1a1a1a', paddingTop: '24px', textAlign: 'center' }}>
-            <p style={{ color: '#2a2a2a', fontSize: '13px', margin: 0 }}>© 2026 Aliada Barberías</p>
+            <p style={{ color: '#2a2a2a', fontSize: '13px', margin: 0 }}>© 2026 Barberos</p>
           </div>
         </div>
       </footer>

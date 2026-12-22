@@ -44,6 +44,7 @@
 .reg-text-button{padding:5px 0;border:0;background:transparent;color:#1d4ed8;font:650 13px system-ui,sans-serif;cursor:pointer;text-align:left}
 .reg-setup button:disabled{opacity:.6;cursor:not-allowed}
 .reg-error{border:1px solid #fecaca;border-radius:10px;background:#fef2f2;padding:12px;color:#991b1b;font-weight:600}
+.reg-help{border:1px solid #e5e7eb;border-radius:10px;background:#f9fafb;padding:12px;color:#111827;overflow-wrap:anywhere}.reg-help p{margin:0 0 6px}.reg-help a{color:#1d4ed8;font-weight:600;text-decoration:underline}
 .reg-setup footer{border-top:1px solid #e2e8f0;text-align:center;margin-top:25px;padding-top:16px;color:#526279;font-size:14px}
 .reg-done{background:#dcfce7;color:#166534;width:58px;height:58px;display:grid;place-items:center;font-size:30px;font-weight:bold;border-radius:50%;margin:25px 0 15px}
 .reg-guide{padding-left:20px;margin:0 0 24px;display:grid;gap:10px;color:#334155}

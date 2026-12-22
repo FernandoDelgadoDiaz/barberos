@@ -1,4 +1,6 @@
 import { createClient } from '@supabase/supabase-js'
+import { fromCents, splitAttention, toCents } from '../../src/utils/commissionSplit.ts'
+import { priceToCents } from '../../src/utils/money.ts'
 
 const supabaseUrl = process.env.SUPABASE_URL!
 const supabaseServiceKey = process.env.SUPABASE_SERVICE_ROLE_KEY!
@@ -129,16 +131,13 @@ interface ServiceLog {
   others_payment_method: 'efectivo' | 'transferencia'
 }
 
-function applyCommission(rules: CommissionRule[], serviceNumber: number, price: number) {
+function commissionPcts(rules: CommissionRule[], serviceNumber: number) {
   const rule = rules.find(r =>
     serviceNumber >= r.from_service &&
     (r.to_service === null || serviceNumber <= r.to_service)
   )
-  if (!rule) return { barber: price, owner: 0 } // default: todo al barbero
-  return {
-    barber: (price * rule.barber_pct) / 100,
-    owner: (price * rule.owner_pct) / 100
-  }
+  if (!rule) return { barberPct: 100, ownerPct: 0 } // default: todo al barbero
+  return { barberPct: rule.barber_pct, ownerPct: rule.owner_pct }
 }
 
 interface NetlifyFunctionEvent {
@@ -199,12 +198,16 @@ export const handler = async (event: NetlifyFunctionEvent) => {
     const body: RequestBody = JSON.parse(event.body)
     const paymentMethod: 'efectivo' | 'transferencia' =
       body.payment_method === 'transferencia' ? 'transferencia' : 'efectivo'
-    const tipAmount = typeof body.tip_amount === 'number' ? body.tip_amount : 0
     // Una propina negativa o NaN descontaba de la ganancia del barbero (o cortaba la
     // atención con un error genérico de cálculo). Es opcional, pero nunca negativa.
-    if (!Number.isFinite(tipAmount) || tipAmount < 0) {
-      return { statusCode: 400, headers, body: JSON.stringify({ error: 'Propina inválida: debe ser 0 o un monto positivo' }) }
+    // R-7: si viene, sigue la regla de money.ts (al menos un centavo y como máximo
+    // dos decimales): 0,005 o 1,001 se rechazan en vez de redondearse.
+    const rawTip = typeof body.tip_amount === 'number' ? body.tip_amount : 0
+    const tipCents = rawTip === 0 ? 0 : priceToCents(rawTip)
+    if (tipCents === null) {
+      return { statusCode: 400, headers, body: JSON.stringify({ error: 'Propina inválida: debe ser 0 o un monto positivo con hasta dos decimales' }) }
     }
+    const tipAmount = fromCents(tipCents)
     const tipPaymentMethod: 'efectivo' | 'transferencia' =
       body.tip_payment_method === 'transferencia' ? 'transferencia' : 'efectivo'
     const othersPaymentMethod: 'efectivo' | 'transferencia' =
@@ -252,12 +255,14 @@ export const handler = async (event: NetlifyFunctionEvent) => {
     const isProductOnly = body.services.length === 0
 
     // Validar cada servicio
+    // R-7: misma regla que el alta y Servicios (src/utils/money.ts): al menos un
+    // centavo y como máximo dos decimales. Nada se redondea en silencio.
     for (const service of body.services) {
-      if (!service.service_id || service.price_charged <= 0) {
+      if (!service.service_id || priceToCents(service.price_charged) === null) {
         return {
           statusCode: 400,
           headers,
-          body: JSON.stringify({ error: 'Each service must have service_id and positive price_charged' }),
+          body: JSON.stringify({ error: 'Cada servicio necesita service_id y un precio de al menos $0,01 con hasta dos decimales' }),
         }
       }
     }
@@ -366,7 +371,7 @@ export const handler = async (event: NetlifyFunctionEvent) => {
           product_name: catalogItem.name.trim() || 'Producto',
           unit_price: unitPrice,
           quantity: requested.quantity,
-          line_total: unitPrice * requested.quantity,
+          line_total: fromCents(toCents(unitPrice) * requested.quantity),
         })
       }
     }
@@ -378,12 +383,13 @@ export const handler = async (event: NetlifyFunctionEvent) => {
     // descontaba de la ganancia del dueño (totalOwnerEarning solo se valida contra
     // el 0 absoluto, así que la comisión de la atención absorbía el descuento).
     const legacyOthersAmount = Number(body.others_amount ?? 0)
-    if (!Number.isFinite(legacyOthersAmount) || legacyOthersAmount < 0) {
+    const legacyOthersCents = legacyOthersAmount === 0 ? 0 : priceToCents(legacyOthersAmount)
+    if (legacyOthersCents === null) {
       return { statusCode: 400, headers, body: JSON.stringify({ error: 'others_amount inválido' }) }
     }
     const othersAmount = products.length > 0
-      ? products.reduce((sum, p) => sum + p.line_total, 0)
-      : legacyOthersAmount
+      ? fromCents(products.reduce((sum, p) => sum + toCents(p.line_total), 0))
+      : fromCents(legacyOthersCents)
 
     // 2. Validate shift if provided
     if (body.shift_id) {
@@ -463,22 +469,28 @@ export const handler = async (event: NetlifyFunctionEvent) => {
     const commissionTierNumber = (billableCount || 0) + 1
 
     // 5. Calcular total_price sumando todos los servicios (0 en una venta suelta)
-    const totalPrice = body.services.reduce((sum, service) => sum + service.price_charged, 0)
+    // Todo el dinero se reparte en centavos enteros (regla documentada en
+    // src/utils/commissionSplit.ts): barbero + dueño = total exacto.
+    const pricesCents = body.services.map(service => priceToCents(service.price_charged) as number) // validados arriba
+    const totalPrice = fromCents(pricesCents.reduce((sum, c) => sum + c, 0))
 
     // 6. Aplicar comisión sobre el TOTAL de la atención
-    const tenantCommission = applyCommission(
-      commissionRules.rules,
-      commissionTierNumber,
-      totalPrice
-    )
     // owner_100 means the person keeps 100% of the service as the working barber.
     // Their authorization role remains owner, so they still have the full owner panel.
     // We keep a single allocation (barber=100, owner=0) to avoid double counting.
-    const commissionBarberEarning = earningMode === 'owner_100' ? totalPrice : tenantCommission.barber
-    const commissionOwnerEarning  = earningMode === 'owner_100' ? 0 : tenantCommission.owner
+    const pcts = earningMode === 'owner_100'
+      ? { barberPct: 100, ownerPct: 0 }
+      : commissionPcts(commissionRules.rules, commissionTierNumber)
     // tip 100% al barbero; others 100% al dueño
-    const totalBarberEarning = commissionBarberEarning + tipAmount
-    const totalOwnerEarning  = commissionOwnerEarning  + othersAmount
+    const split = splitAttention({
+      pricesCents,
+      tipCents,
+      othersCents: toCents(othersAmount),
+      barberPct: pcts.barberPct,
+      ownerPct: pcts.ownerPct,
+    })
+    const totalBarberEarning = fromCents(split.totalBarberCents)
+    const totalOwnerEarning  = fromCents(split.totalOwnerCents)
 
     // Validate numeric values.
     // En una venta suelta totalPrice es 0 legítimamente; en ese caso lo que no puede
@@ -620,9 +632,9 @@ export const handler = async (event: NetlifyFunctionEvent) => {
             tenant_id: tenantId,
             barber_id: body.barber_id,
             service_id: service.service_id,
-            price_charged: service.price_charged,
-            barber_earning: commissionBarberEarning * (service.price_charged / totalPrice) + (isFirst ? tipAmount : 0),
-            owner_earning:  commissionOwnerEarning  * (service.price_charged / totalPrice) + (isFirst ? othersAmount : 0),
+            price_charged: fromCents(pricesCents[i]),
+            barber_earning: fromCents(split.lines[i].barberCents),
+            owner_earning:  fromCents(split.lines[i].ownerCents),
             service_number_today: currentServiceNumber + i + 1,
             appointment_id: appointment.id,
             started_at: startedAtUTC,

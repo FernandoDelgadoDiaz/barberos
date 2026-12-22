@@ -2,12 +2,19 @@
 // Supports only the query-builder surface the tests exercise.
 import { randomUUID } from 'node:crypto'
 
-export const db = { tables: {}, users: {}, failInsertOn: null, authUsers: {}, passwordUpdates: [], rpcCalls: [], rpcResult: null }
+export const db = { tables: {}, users: {}, failInsertOn: null, throwInsertOn: null, failDeleteOn: null, throwDeleteOn: null, failAuthDelete: false, failAuthGet: false, loseResponseOn: null, tenantInsertCap: null, authUsers: {}, passwordUpdates: [], rpcCalls: [], rpcResult: null }
 
 export function resetDb(seed) {
   db.tables = structuredClone(seed.tables)
   db.users = { ...seed.users }
   db.failInsertOn = null
+  db.throwInsertOn = null // insert throws (network/driver exception) instead of returning { error }
+  db.failDeleteOn = null // delete returns { error } (cleanup failure)
+  db.throwDeleteOn = null
+  db.failAuthDelete = false
+  db.failAuthGet = false // getUserById fails (outcome cannot be verified)
+  db.loseResponseOn = null // 'auth' or a table: the write happens, then the call throws (lost response)
+  db.tenantInsertCap = null // emulates the atomic hourly cap trigger on tenants
   db.authUsers = structuredClone(seed.authUsers || {})
   db.passwordUpdates = []
   db.rpcCalls = []
@@ -30,12 +37,23 @@ class Query {
   run() {
     if (this.mode === 'insert') {
       if (db.failInsertOn === this.table) return { data: null, error: { message: `forced failure on ${this.table}` } }
-      const inserted = this.rows.map(r => ({ id: randomUUID(), ...structuredClone(r) }))
+      if (db.throwInsertOn === this.table) throw new Error(`forced exception on ${this.table}`)
+      if (this.table === 'tenants' && db.tenantInsertCap != null) {
+        const since = new Date(Date.now() - 60 * 60 * 1000).toISOString()
+        if (this.rowsOf().filter(r => r.created_at >= since).length >= db.tenantInsertCap) {
+          return { data: null, error: { message: 'signup_rate_limited', code: 'P0001' } }
+        }
+      }
+      const stamp = this.table === 'tenants' ? { created_at: new Date().toISOString() } : {}
+      const inserted = this.rows.map(r => ({ id: randomUUID(), ...stamp, ...structuredClone(r) }))
       this.rowsOf().push(...inserted)
+      if (db.loseResponseOn === this.table) throw new Error(`response lost after insert on ${this.table}`)
       return { data: this.single_ ? inserted[0] : inserted, error: null }
     }
     const matched = this.rowsOf().filter(r => this.filters.every(f => f(r)))
     if (this.mode === 'delete') {
+      if (db.failDeleteOn === this.table) return { data: null, error: { message: `forced delete failure on ${this.table}` } }
+      if (db.throwDeleteOn === this.table) throw new Error(`forced delete exception on ${this.table}`)
       db.tables[this.table] = this.rowsOf().filter(r => !matched.includes(r))
       return { data: null, error: null }
     }
@@ -46,6 +64,9 @@ class Query {
   }
   then(resolve, reject) { try { resolve(this.run()) } catch (e) { reject(e) } }
 }
+
+// Same contract as @supabase/supabase-js: API errors carry name 'AuthApiError'.
+export const isAuthApiError = e => Boolean(e) && typeof e === 'object' && e.name === 'AuthApiError'
 
 export function createClient() {
   return {
@@ -58,14 +79,23 @@ export function createClient() {
       getUser: async token => db.users[token] ? { data: { user: db.users[token] }, error: null } : { data: { user: null }, error: { message: 'bad token' } },
       admin: {
         createUser: async attrs => {
+          if (db.loseResponseOn === 'auth-before') throw new Error('network failure before auth createUser')
           if (Object.values(db.authUsers).some(u => u.email === attrs.email)) {
-            return { data: { user: null }, error: { message: 'email exists' } }
+            return { data: { user: null }, error: { message: 'A user with this email address has already been registered', status: 422, code: 'email_exists' } }
           }
-          const id = randomUUID()
-          db.authUsers[id] = { id, email: attrs.email, user_metadata: structuredClone(attrs.user_metadata) }
+          const id = attrs.id ?? randomUUID()
+          db.authUsers[id] = { id, email: attrs.email, email_confirm: attrs.email_confirm, user_metadata: structuredClone(attrs.user_metadata), app_metadata: structuredClone(attrs.app_metadata ?? {}) }
+          if (db.loseResponseOn === 'auth') throw new Error('response lost after auth createUser')
           return { data: { user: db.authUsers[id] }, error: null }
         },
+        getUserById: async id => {
+          if (db.failAuthGet) return { data: { user: null }, error: { name: 'AuthRetryableFetchError', message: 'fetch failed', status: 0 } }
+          if (!db.authUsers[id]) return { data: { user: null }, error: { name: 'AuthApiError', message: 'User not found', status: 404, code: 'user_not_found' } }
+          return { data: { user: structuredClone(db.authUsers[id]) }, error: null }
+        },
         deleteUser: async id => {
+          if (db.failAuthDelete) return { data: null, error: { message: 'forced auth delete failure' } }
+          if (!db.authUsers[id]) return { data: null, error: { message: 'User not found', status: 404, code: 'user_not_found' } }
           delete db.authUsers[id]
           return { data: {}, error: null }
         },

@@ -52,7 +52,7 @@ export function AppUpdateNotice() {
   return (
     <div role="status" data-testid="app-update-notice"
       style={{ position: 'fixed', top: 'calc(8px + env(safe-area-inset-top))', left: '50%', transform: 'translateX(-50%)', width: 'calc(100% - 32px)', maxWidth: '398px', zIndex: 2000, display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '12px', padding: '10px 12px 10px 16px', background: '#0F172A', color: '#fff', borderRadius: '14px', boxShadow: '0 8px 24px rgba(15,23,42,0.28)', fontFamily: 'Space Grotesk, sans-serif', fontSize: '13px', boxSizing: 'border-box' }}>
-      <span>Hay una versión nueva de BarberOS</span>
+      <span>Hay una versión nueva de Barberos</span>
       <button type="button" data-testid="app-update-reload" onClick={() => window.location.reload()}
         style={{ flexShrink: 0, minHeight: '36px', padding: '0 14px', background: '#2563EB', color: '#fff', border: 'none', borderRadius: '10px', fontFamily: 'inherit', fontWeight: 600, fontSize: '13px', cursor: 'pointer' }}>
         Actualizar

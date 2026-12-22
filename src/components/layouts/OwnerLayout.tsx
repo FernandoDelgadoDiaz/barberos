@@ -259,7 +259,7 @@ export function OwnerLayout() {
         </div>
 
         <div style={{ textAlign: 'center', padding: '10px 0 14px', fontSize: '10px', color: 'rgba(255,255,255,0.15)' }}>
-          Aliada Barberías
+          Barberos
         </div>
       </div>
 
