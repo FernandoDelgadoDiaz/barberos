@@ -71,6 +71,9 @@ await test('textos: voseo, sin emojis, sin promesas falsas ni datos de clientes'
   assert.doesNotMatch(text, /(^|[^\p{L}])(tú|puedes|tienes|quieres|eliges|registra tu|cancelas|configura tu)(?!\p{L})/iu)
   assert.doesNotMatch(text, /\p{Emoji_Presentation}|\uFE0F/u)
   assert.doesNotMatch(text, /tus colores|en vivo desde|La Barbería RG|\d+\s*% más|clientes satisfechos/i)
+  // R-11: la promesa sobre comisiones es lo que hace la base (test-void-attention-sql).
+  assert.match(text, /no modifica por sí solo lo que ya registraste\. Si anulás una atención, las siguientes de ese barbero en ese turno se recalculan con las reglas vigentes\./)
+  assert.doesNotMatch(text, /lo que ya está cargado no cambia/)
   if (!CONFIRMED) {
     assert.doesNotMatch(text, /30\.000|\d+ días gratis|\d+ días de prueba/, 'sin precio ni días mientras no estén confirmados')
     assert.equal(await s.page.getByTestId('landing-price').count(), 0)

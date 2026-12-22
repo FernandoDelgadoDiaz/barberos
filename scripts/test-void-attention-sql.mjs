@@ -133,6 +133,20 @@ await t('Otro dueño (otra barbería) o un barbero: prohibido y no cambia nada',
   assert.equal((await q('select count(*)::int c from voided_attentions'))[0].c, 0)
 })
 
+// R-11: es lo que la portada le promete al dueño sobre cambiar las comisiones.
+await t('Cambiar las reglas no toca lo registrado; al anular, las siguientes del turno usan las reglas vigentes', async () => {
+  const s = await seed()
+  const first = await attend(s, { services: [10000] })
+  await attend(s, { services: [10000] })
+  const before = await appts(s)
+  assert.deepEqual(before.map(a => [a.b, a.o]), [[5000, 5000], [5000, 5000]])
+  const rules = { resets_daily: true, rules: [{ from_service: 1, to_service: null, barber_pct: 70, owner_pct: 30 }] }
+  await q('update tenants set commission_rules = $1 where id = $2', [rules, s.tenant])
+  assert.deepEqual(await appts(s), before, 'guardar reglas nuevas no recalcula')
+  await voidIt(first, s.owner)
+  assert.deepEqual((await appts(s)).map(a => [a.n, a.b, a.o]), [[1, 7000, 3000]])
+})
+
 await t('Atención inexistente: error claro', async () => {
   const s = await seed()
   await assert.rejects(voidIt('00000000-0000-4000-8000-000000000000', s.owner), /appointment_not_found/)

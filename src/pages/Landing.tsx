@@ -88,7 +88,7 @@ const FAQ: { q: string; a: ReactNode }[] = [
     : 'Crear tu barbería y probarla es gratis, y no te pedimos tarjeta. Cuando termina la prueba, la app te muestra el precio mensual antes de pagar y ahí decidís si seguís.' },
   { q: '¿Tengo que instalar algo?', a: 'No. Barberos se abre en el navegador del celular o de la computadora. Si querés, lo agregás a la pantalla de inicio y lo usás como una app más. Necesitás conexión a internet.' },
   { q: 'Yo también corto. ¿Me sirve?', a: 'Sí. Al registrarte elegís si solo administrás, si tus servicios usan las mismas reglas que el equipo o si te queda el 100 % de lo que hacés vos.' },
-  { q: '¿Puedo cambiar las comisiones más adelante?', a: 'Sí, desde Configuración. Las reglas nuevas se aplican a las atenciones que se registren después; lo que ya está cargado no cambia.' },
+  { q: '¿Puedo cambiar las comisiones más adelante?', a: 'Sí, desde Configuración. Cambiar las reglas no modifica por sí solo lo que ya registraste. Si anulás una atención, las siguientes de ese barbero en ese turno se recalculan con las reglas vigentes.' },
   { q: '¿Qué pasa si un barbero carga algo mal?', a: 'Te avisa y vos anulás esa atención desde el Historial. Las comisiones siguientes de ese turno se recalculan y queda registrado quién la anuló y cuándo.' },
   { q: '¿Qué ve cada barbero?', a: 'Su pantalla muestra sus atenciones, su turno y su ganancia. El panel del negocio, con la facturación y tu parte, es para el dueño.' },
   { q: '¿Tiene turnos online o cobra con tarjeta?', a: 'No. Barberos se ocupa de lo que pasa cuando el cliente se sienta: registrar la atención, el medio de pago, la comisión y el cierre. Si hoy tomás turnos por WhatsApp o con otra agenda, podés seguir igual.' },
