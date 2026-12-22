@@ -28,9 +28,10 @@ ALTER TABLE public.shifts
 COMMENT ON COLUMN public.shifts.close_source IS 'Cómo se cerró: manual (la persona) o auto (cierre automático). NULL en turnos anteriores a esta columna.';
 COMMENT ON COLUMN public.shifts.last_activity_at IS 'Última pausa o reanudación. Las ventas cuentan por su propia fecha.';
 
--- El cierre lee por turno; sin este índice recorre toda la tabla.
+-- El cierre lee por turno y por atención; sin estos índices recorre tablas enteras.
 CREATE INDEX idx_service_logs_shift ON public.service_logs (shift_id);
 CREATE INDEX idx_appointments_shift ON public.appointments (shift_id);
+CREATE INDEX idx_product_sales_appointment ON public.product_sales (appointment_id);
 
 CREATE FUNCTION public.shift_settlement(p_shift_id uuid, p_now timestamptz DEFAULT now())
 RETURNS TABLE (
