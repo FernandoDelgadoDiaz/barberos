@@ -1,5 +1,14 @@
 # Barberos — Endurecimiento precomercial
 
+## Portada alternativa "cierre en vivo" (22/12/2026, rama `feature/landing-cierre-en-vivo`)
+Pedida por Fernando para compararla con la de `feature/landing-redesign`, de donde sale. Sin fusionar ni publicar. No cambia el registro, el ingreso, la base, las funciones ni los cobros.
+
+- **Primera pantalla.** "¿Cuánto te quedó hoy?" y un cierre de ejemplo que arma el visitante: toca un servicio y ve cuánto entró, la parte de cada barbero y lo que le queda. Usa el mismo reparto que la app (`splitAttention`), permite cambiar el porcentaje y anular la última. No guarda nada.
+- **3D propio.** Poste y celulares hechos en Blender (`scripts/3d/`), sin modelos de terceros. Los celulares muestran capturas reales con una barbería ficticia. El giro del poste se baja después de cargar la página y no se usa con movimiento reducido.
+- **Condiciones a la vista.** En esta rama `CONFIRMED = true`: $30.000 por mes y 14 días, decididos por Fernando el 22/12/2026. Antes de publicarla falta comprobar que `MP_PRICE_ARS` en Netlify sea 30000.
+- **Sin testimonio.** Se agrega solo con una frase real y permiso para publicarla.
+- **Control.** `e2e-landing` cubre el cierre en vivo, el giro, las condiciones, los seis anchos y la accesibilidad.
+
 ## Rediseño de la portada (22/12/2026, rama `feature/landing-redesign`)
 Rama aparte, creada desde `866c90a`. No modifica el PR #31 ni la lógica de negocio, la base, los pagos o las suscripciones. Sin fusionar ni publicar.
 

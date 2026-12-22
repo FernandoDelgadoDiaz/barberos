@@ -11,7 +11,7 @@
 //
 // Es la única llave, a propósito: ninguna variable de entorno puede mostrar las
 // condiciones sin confirmar (scripts/test-commercial-hidden.mjs lo comprueba).
-const CONFIRMED = false
+const CONFIRMED = true
 
 export const COMMERCIAL = {
   confirmed: CONFIRMED,
