@@ -8,13 +8,13 @@
 //   - trialDays = valor por defecto de tenants.trial_days en la base.
 // y recién entonces pasar CONFIRMED a true. No cambia ningún cobro ni ninguna
 // prueba: es solo el texto de la página.
+//
+// Es la única llave, a propósito: ninguna variable de entorno puede mostrar las
+// condiciones sin confirmar (scripts/test-commercial-hidden.mjs lo comprueba).
 const CONFIRMED = false
 
-/** Permite revisar la sección en una compilación local, sin publicarla. */
-const PREVIEW = import.meta.env.VITE_PREVIEW_COMMERCIAL === '1'
-
 export const COMMERCIAL = {
-  confirmed: CONFIRMED || PREVIEW,
+  confirmed: CONFIRMED,
   monthlyPriceArs: 30000,
   trialDays: 15,
 } as const
