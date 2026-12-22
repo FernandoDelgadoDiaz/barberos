@@ -171,8 +171,8 @@ export default function Landing() {
         </section>
 
         <section className="lp-busy">
-          <img src="/landing/foto-local-1600.webp" srcSet="/landing/foto-local-800.webp 800w, /landing/foto-local-1600.webp 1600w" sizes="(min-width:900px) 60vw, 100vw"
-            width="1600" height="1067" loading="lazy" decoding="async" alt="Una barbería con varios barberos atendiendo a la vez" />
+          <img src="/landing/foto-sillones-1600.webp" srcSet="/landing/foto-sillones-800.webp 800w, /landing/foto-sillones-1600.webp 1600w" sizes="(min-width:900px) 60vw, 100vw"
+            width="1600" height="1067" loading="lazy" decoding="async" alt="Una barbería de noche, con sillones frente a los espejos" />
           <div className="lp-wrap">
             <div>
               <h2>Con el local lleno, nadie quiere ponerse a hacer cuentas.</h2>
@@ -227,7 +227,7 @@ export default function Landing() {
         <section className="lp-section lp-barber">
           <div className="lp-wrap lp-barber-grid">
             <div className="lp-barber-stage">
-              <img className="lp-barber-photo" src="/landing/foto-corte-900.webp" width="900" height="600" loading="lazy" decoding="async" alt="" />
+              <img className="lp-barber-photo" src="/landing/foto-herramientas-900.webp" width="900" height="600" loading="lazy" decoding="async" alt="" />
               <Phone shot="barbero-turno" alt="Pantalla del barbero con su turno activo, servicios, clientes y ganancia del turno" />
             </div>
             <div>

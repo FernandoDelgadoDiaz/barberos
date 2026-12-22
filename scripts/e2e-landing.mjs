@@ -2,7 +2,8 @@
 // Sin red: cualquier pedido fuera del build se corta.
 //   CHROMIUM_PATH=/ruta/chrome node scripts/e2e-landing.mjs dist-e2e
 import assert from 'node:assert/strict'
-import { existsSync, readFileSync } from 'node:fs'
+import { createHash } from 'node:crypto'
+import { existsSync, readdirSync, readFileSync } from 'node:fs'
 import { extname, join, resolve } from 'node:path'
 import { chromium } from 'playwright-core'
 
@@ -100,6 +101,22 @@ await test('las imágenes y las fuentes de la landing son propias', async () => 
   assert.deepEqual(external.map(String), [])
   assert.ok(await s.page.evaluate(() => document.fonts.check("700 40px 'Barberos Display'") && document.fonts.check("400 17px 'Barberos Text'")))
   assert.match(await s.page.getByTestId('split-total').evaluate(el => getComputedStyle(el).fontFamily), /Barberos Numeros/)
+  await s.close()
+})
+
+// R-12: cada foto publicada tiene su ficha (autor, página y licencia) y es exactamente la documentada.
+await test('cada foto tiene su origen y su licencia documentados', async () => {
+  const rights = readFileSync('docs/PHOTO_RIGHTS.md', 'utf8')
+  const photos = readdirSync(join(DIST, 'landing')).filter(f => f.startsWith('foto-'))
+  assert.ok(photos.length > 0)
+  for (const photo of photos) {
+    const row = rights.split('\n').find(line => line.includes(`\`${photo}\``))
+    assert.ok(row, `${photo}: sin ficha en docs/PHOTO_RIGHTS.md`)
+    assert.ok(row.includes(createHash('sha256').update(readFileSync(join(DIST, 'landing', photo))).digest('hex')), `${photo}: no es la foto documentada`)
+  }
+  const s = await open(390)
+  const used = await s.page.evaluate(() => [...document.querySelectorAll('img')].flatMap(i => [i.getAttribute('src'), ...(i.getAttribute('srcset') || '').split(',').map(c => c.trim().split(' ')[0])]).filter(u => u?.includes('foto-')).map(u => u.split('/').pop()))
+  assert.deepEqual([...new Set(used)].sort(), photos.sort())
   await s.close()
 })
 
