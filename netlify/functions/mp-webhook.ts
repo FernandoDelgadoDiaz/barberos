@@ -1,5 +1,6 @@
 import { createClient } from '@supabase/supabase-js'
 import { createHmac, timingSafeEqual } from 'node:crypto'
+import { creditPayment } from '../shared/subscriptionPayment.ts'
 
 const supabaseUrl = process.env.SUPABASE_URL!
 const supabaseServiceKey = process.env.SUPABASE_SERVICE_ROLE_KEY!
@@ -11,18 +12,6 @@ interface NetlifyFunctionEvent {
   headers: Record<string, string>
   body: string | null
   queryStringParameters: Record<string, string> | null
-}
-
-interface MPPayment {
-  id: number
-  status: string
-  external_reference?: string | null
-  transaction_amount: number
-  currency_id: string
-  date_approved?: string | null
-  metadata?: {
-    tenant_id?: string
-  }
 }
 
 interface WebhookBody {
@@ -70,20 +59,6 @@ function isValidSignature(
   const receivedBuf = Buffer.from(v1, 'hex')
   if (expectedBuf.length !== receivedBuf.length) return false
   return timingSafeEqual(expectedBuf, receivedBuf)
-}
-
-/**
- * Suma 1 mes calendario con clamping del día
- * (ej.: 31/ene + 1 mes = 28/feb, no 3/mar).
- */
-function addOneMonth(date: Date): Date {
-  const result = new Date(date.getTime())
-  const day = result.getUTCDate()
-  result.setUTCDate(1)
-  result.setUTCMonth(result.getUTCMonth() + 1)
-  const lastDay = new Date(Date.UTC(result.getUTCFullYear(), result.getUTCMonth() + 1, 0)).getUTCDate()
-  result.setUTCDate(Math.min(day, lastDay))
-  return result
 }
 
 /** Extrae el payment_id de los distintos formatos de notificación de MP. */
@@ -149,170 +124,12 @@ export const handler = async (event: NetlifyFunctionEvent) => {
       }
     }
 
-    // Fuente de verdad: re-consultar el pago en la API de MP.
-    // Nunca confiar en el body del webhook.
-    const mpResponse = await fetch(`https://api.mercadopago.com/v1/payments/${paymentId}`, {
-      headers: { 'Authorization': `Bearer ${mpAccessToken}` },
-    })
-
-    if (mpResponse.status === 404) {
-      // Pago inexistente (id inválido o forjado) → 200 para cortar reintentos
-      console.error('Payment not found in MP:', paymentId)
-      return { statusCode: 200, headers, body: JSON.stringify({ ignored: true }) }
+    const result = await creditPayment(supabase, mpAccessToken, paymentId)
+    // 500 → MP reintenta; cualquier otro resultado es definitivo para esta notificación.
+    if (result.outcome === 'retry') {
+      return { statusCode: 500, headers, body: JSON.stringify({ error: result.reason }) }
     }
-
-    if (!mpResponse.ok) {
-      // Error transitorio de MP → 500 para que MP reintente la notificación
-      const errorText = await mpResponse.text()
-      console.error('MP payment fetch error:', mpResponse.status, errorText)
-      return {
-        statusCode: 500,
-        headers,
-        body: JSON.stringify({ error: 'Failed to verify payment' }),
-      }
-    }
-
-    const payment = await mpResponse.json() as MPPayment
-
-    // Solo procesamos pagos aprobados. Estados intermedios (pending/in_process)
-    // NO se insertan: si se insertaran, la notificación posterior de "approved"
-    // chocaría contra el UNIQUE y el pago nunca acreditaría.
-    if (payment.status !== 'approved') {
-      return {
-        statusCode: 200,
-        headers,
-        body: JSON.stringify({ received: true, status: payment.status }),
-      }
-    }
-
-    const tenantId = payment.external_reference || payment.metadata?.tenant_id
-    if (!tenantId) {
-      console.error('Approved payment without tenant reference:', payment.id)
-      return { statusCode: 200, headers, body: JSON.stringify({ ignored: true }) }
-    }
-
-    // Estado actual del tenant para calcular el nuevo período
-    const { data: tenant, error: tenantError } = await supabase
-      .from('tenants')
-      .select('id, subscription_ends_at, last_payment_id')
-      .eq('id', tenantId)
-      .single()
-
-    if (tenantError || !tenant) {
-      console.error('Tenant not found for payment:', tenantId, tenantError)
-      // Referencia inválida: reintentarlo no lo va a arreglar → 200
-      return { statusCode: 200, headers, body: JSON.stringify({ ignored: true }) }
-    }
-
-    // Nuevo período: desde el máximo entre "hoy" y el fin del período vigente
-    // (pagar antes de vencer no regala días; pagar tarde arranca desde hoy)
-    const now = new Date()
-    const currentEnd = tenant.subscription_ends_at ? new Date(tenant.subscription_ends_at) : null
-    const periodStart = currentEnd && currentEnd > now ? currentEnd : now
-    const periodEnd = addOneMonth(periodStart)
-
-    // Idempotencia: el INSERT actúa de lock. Si el mp_payment_id ya existe
-    // (unique_violation 23505), la notificación ya fue procesada → 200.
-    const { error: insertError } = await supabase
-      .from('subscription_payments')
-      .insert({
-        tenant_id: tenantId,
-        mp_payment_id: String(payment.id),
-        amount: payment.transaction_amount,
-        currency: payment.currency_id,
-        status: payment.status,
-        period_start: periodStart.toISOString(),
-        period_end: periodEnd.toISOString(),
-        raw: payment,
-      })
-
-    if (insertError) {
-      if (insertError.code === '23505') {
-        // Pago ya registrado. Caso normal: notificación duplicada → 200.
-        // Caso de recuperación: un intento anterior registró el pago pero
-        // falló al extender el tenant (y la compensación también falló).
-        // Se detecta porque last_payment_id no coincide → re-aplicar la
-        // extensión con el período guardado en el registro original.
-        if (tenant.last_payment_id !== String(payment.id)) {
-          const { data: existingPayment } = await supabase
-            .from('subscription_payments')
-            .select('period_end')
-            .eq('mp_payment_id', String(payment.id))
-            .single()
-
-          if (existingPayment?.period_end) {
-            const { error: healError } = await supabase
-              .from('tenants')
-              .update({
-                subscription_status: 'active',
-                subscription_ends_at: existingPayment.period_end,
-                last_payment_at: payment.date_approved ?? now.toISOString(),
-                last_payment_id: String(payment.id),
-              })
-              .eq('id', tenantId)
-
-            if (healError) {
-              console.error('Self-heal tenant update error:', healError)
-              return {
-                statusCode: 500,
-                headers,
-                body: JSON.stringify({ error: 'Failed to activate subscription' }),
-              }
-            }
-            console.log(`Subscription self-healed: tenant=${tenantId} payment=${payment.id} until=${existingPayment.period_end}`)
-          }
-        }
-        return {
-          statusCode: 200,
-          headers,
-          body: JSON.stringify({ received: true, duplicate: true }),
-        }
-      }
-      console.error('Payment insert error:', insertError)
-      return {
-        statusCode: 500,
-        headers,
-        body: JSON.stringify({ error: 'Failed to record payment' }),
-      }
-    }
-
-    // Activar/extender la suscripción del tenant
-    const { error: updateError } = await supabase
-      .from('tenants')
-      .update({
-        subscription_status: 'active',
-        subscription_ends_at: periodEnd.toISOString(),
-        last_payment_at: payment.date_approved ?? now.toISOString(),
-        last_payment_id: String(payment.id),
-      })
-      .eq('id', tenantId)
-
-    if (updateError) {
-      console.error('Tenant update error:', updateError)
-      // Compensación: borrar el registro para que el reintento de MP
-      // vuelva a procesar todo. Si el DELETE también falla, el reintento
-      // caerá en el path de 23505, que se auto-repara (self-heal) usando
-      // el período guardado en el registro original.
-      const { error: deleteError } = await supabase
-        .from('subscription_payments')
-        .delete()
-        .eq('mp_payment_id', String(payment.id))
-      if (deleteError) {
-        console.error('Compensation delete also failed (retry will self-heal):', deleteError)
-      }
-      return {
-        statusCode: 500,
-        headers,
-        body: JSON.stringify({ error: 'Failed to activate subscription' }),
-      }
-    }
-
-    console.log(`Subscription extended: tenant=${tenantId} payment=${payment.id} until=${periodEnd.toISOString()}`)
-    return {
-      statusCode: 200,
-      headers,
-      body: JSON.stringify({ received: true, tenant_id: tenantId, subscription_ends_at: periodEnd.toISOString() }),
-    }
+    return { statusCode: 200, headers, body: JSON.stringify({ received: true, outcome: result.outcome }) }
   } catch (error: unknown) {
     console.error('Unhandled error:', error)
     // Error inesperado → 500 para que MP reintente

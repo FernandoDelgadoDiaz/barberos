@@ -1,5 +1,15 @@
 # Barberos — Endurecimiento precomercial
 
+## Circuito de cobro (23/12/2026, rama `fix/payment-flow`)
+Sin fusionar ni publicar. No lleva migraciones ni cambia precios, vencimientos o pagos existentes.
+
+- **Aviso repetido de un pago viejo.** Podía devolver el vencimiento a una fecha anterior y quitar meses pagados. Ahora un pago registrado solo completa lo que falte; nunca acorta.
+- **Base caída al recibir el aviso.** Se respondía "ignorado" y Mercado Pago no volvía a avisar. Ahora se pide reintento.
+- **Dos pagos simultáneos.** Se pisaban y se perdía un mes. Ahora el segundo reintenta y suma el suyo.
+- **Vuelta del checkout.** La pantalla decía "cuenta activada" sin comprobarlo. Ahora `confirm-payment` consulta el pago en Mercado Pago, verifica que sea de esa barbería y lo acredita; si no puede, pide no volver a pagar.
+- **Precio.** `MP_PRICE_ARS` se rechaza si no es un entero de 1000 o más (`30.000` se leía como 30).
+- **Pruebas.** `test-payment-flow` (12) y `e2e-payment` (4), con Mercado Pago simulado. Falta un cobro real de punta a punta.
+
 ## Estado (22/12/2026, cierre técnico definitivo)
 Sobre la auditoría final de OpenAI a `b172421`. Sin fusionar ni publicar; ninguna migración aplicada. Después de esto el desarrollo queda congelado hasta la publicación autorizada.
 

@@ -23,6 +23,25 @@ export type PaymentLink = {
   price: number
 }
 
+/**
+ * Al volver del checkout: 'active' si el pago ya está acreditado, 'pending' si todavía
+ * no se pudo comprobar (nunca significa que el pago falló).
+ */
+export async function confirmPayment(paymentId: string): Promise<'active' | 'pending'> {
+  try {
+    const response = await fetch('/api/confirm-payment', {
+      method: 'POST',
+      headers: { 'Authorization': await getAuthHeader(), 'Content-Type': 'application/json' },
+      body: JSON.stringify({ payment_id: paymentId }),
+    })
+    if (!response.ok) return 'pending'
+    return (await response.json() as { active: boolean }).active ? 'active' : 'pending'
+  } catch (err) {
+    console.error('Error confirming payment:', err)
+    return 'pending'
+  }
+}
+
 export { getAccessState } from '../utils/accessState'
 export type { AccessState } from '../utils/accessState'
 

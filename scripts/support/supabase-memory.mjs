@@ -2,7 +2,7 @@
 // Supports only the query-builder surface the tests exercise.
 import { randomUUID } from 'node:crypto'
 
-export const db = { tables: {}, users: {}, failInsertOn: null, throwInsertOn: null, failDeleteOn: null, throwDeleteOn: null, failAuthDelete: false, failAuthGet: false, loseResponseOn: null, tenantInsertCap: null, authUsers: {}, passwordUpdates: [], rpcCalls: [], rpcResult: null }
+export const db = { tables: {}, users: {}, failInsertOn: null, throwInsertOn: null, failDeleteOn: null, throwDeleteOn: null, failAuthDelete: false, failAuthGet: false, loseResponseOn: null, tenantInsertCap: null, authUsers: {}, passwordUpdates: [], rpcCalls: [], rpcResult: null, failSelectOn: null, failUpdateOn: null, unique: {}, beforeUpdate: null }
 
 export function resetDb(seed) {
   db.tables = structuredClone(seed.tables)
@@ -19,14 +19,20 @@ export function resetDb(seed) {
   db.passwordUpdates = []
   db.rpcCalls = []
   db.rpcResult = null
+  db.failSelectOn = null // read returns { error } that is not "no rows" (database unavailable)
+  db.failUpdateOn = null
+  db.unique = {} // { table: column }: a repeated value returns 23505
+  db.beforeUpdate = null // runs once right before an update (concurrent write)
 }
 
 class Query {
   constructor(table) { this.table = table; this.filters = []; this.mode = 'select'; this.opts = {}; this.returning = false }
-  select(_cols, opts = {}) { if (this.mode !== 'insert' && this.mode !== 'delete') this.mode = 'select'; else this.returning = true; this.opts = opts; return this }
+  select(_cols, opts = {}) { if (this.mode !== 'insert' && this.mode !== 'delete' && this.mode !== 'update') this.mode = 'select'; else this.returning = true; this.opts = opts; return this }
   insert(rows) { this.mode = 'insert'; this.rows = Array.isArray(rows) ? rows : [rows]; this.many = Array.isArray(rows); return this }
+  update(patch) { this.mode = 'update'; this.patch = patch; return this }
   delete() { this.mode = 'delete'; return this }
   eq(c, v) { this.filters.push(r => r[c] === v); return this }
+  is(c, v) { this.filters.push(r => (r[c] ?? null) === v); return this }
   in(c, vs) { this.filters.push(r => vs.includes(r[c])); return this }
   gt(c, v) { this.filters.push(r => Number(r[c]) > v); return this }
   gte(c, v) { this.filters.push(r => r[c] >= v); return this }
@@ -37,6 +43,8 @@ class Query {
   run() {
     if (this.mode === 'insert') {
       if (db.failInsertOn === this.table) return { data: null, error: { message: `forced failure on ${this.table}` } }
+      const col = db.unique[this.table]
+      if (col && this.rows.some(n => this.rowsOf().some(r => r[col] === n[col]))) return { data: null, error: { message: 'duplicate key', code: '23505' } }
       if (db.throwInsertOn === this.table) throw new Error(`forced exception on ${this.table}`)
       if (this.table === 'tenants' && db.tenantInsertCap != null) {
         const since = new Date(Date.now() - 60 * 60 * 1000).toISOString()
@@ -50,15 +58,22 @@ class Query {
       if (db.loseResponseOn === this.table) throw new Error(`response lost after insert on ${this.table}`)
       return { data: this.single_ ? inserted[0] : inserted, error: null }
     }
+    if (this.mode === 'update' && db.beforeUpdate) { const hook = db.beforeUpdate; db.beforeUpdate = null; hook() }
     const matched = this.rowsOf().filter(r => this.filters.every(f => f(r)))
+    if (this.mode === 'update') {
+      if (db.failUpdateOn === this.table) return { data: null, error: { message: `forced update failure on ${this.table}` } }
+      matched.forEach(r => Object.assign(r, structuredClone(this.patch)))
+      return { data: this.returning ? structuredClone(matched) : null, error: null }
+    }
     if (this.mode === 'delete') {
       if (db.failDeleteOn === this.table) return { data: null, error: { message: `forced delete failure on ${this.table}` } }
       if (db.throwDeleteOn === this.table) throw new Error(`forced delete exception on ${this.table}`)
       db.tables[this.table] = this.rowsOf().filter(r => !matched.includes(r))
       return { data: null, error: null }
     }
+    if (db.failSelectOn === this.table) return { data: null, error: { message: 'connection lost', code: '08006' } }
     if (this.opts.head) return { data: null, count: matched.length, error: null }
-    if (this.single_) return matched.length === 1 ? { data: matched[0], error: null } : { data: null, error: { message: 'not single', code: 'PGRST116' } }
+    if (this.single_) return matched.length === 1 ? { data: structuredClone(matched[0]), error: null } : { data: null, error: { message: 'not single', code: 'PGRST116' } }
     if (this.maybe) return { data: matched[0] ?? null, error: null }
     return { data: matched, count: matched.length, error: null }
   }
