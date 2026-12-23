@@ -4,8 +4,8 @@
 Pedida por Fernando para compararla con la de `feature/landing-redesign`, de donde sale. Sin fusionar ni publicar. No cambia el registro, el ingreso, la base, las funciones ni los cobros.
 
 - **Una idea por pantalla.** Fondo blanco, un solo azul y cada parte entra completa en un teléfono de 390 × 664 (lo controla `e2e-landing`). Rehecha así después de la revisión de Fernando: la primera versión era muy grande y oscura.
-- **Primera pantalla.** "¿Cuánto te quedó hoy?" y un cierre de ejemplo que arma el visitante con el mismo reparto que la app (`splitAttention`). No guarda nada.
-- **3D propio.** Los celulares, hechos en Blender (`scripts/3d/`), con capturas reales de una barbería ficticia. El poste de la primera versión se quitó.
+- **Primera pantalla.** "¿Cuánto te quedó hoy?" y un celular 3D con la cuenta viva: el visitante toca un servicio y el cierre cambia adentro. Es HTML en perspectiva sobre el render, con el mismo reparto que la app (`splitAttention`). No guarda nada.
+- **3D propio.** Los celulares, hechos en Blender (`scripts/3d/celular.py`). Los de "Vos ves todo" llevan capturas reales de una barbería ficticia. El poste de la primera versión se quitó.
 - **Condiciones a la vista.** En esta rama `CONFIRMED = true`: $30.000 por mes y 14 días, decididos por Fernando el 22/12/2026. Antes de publicarla falta comprobar que `MP_PRICE_ARS` en Netlify sea 30000.
 - **Sin testimonio.** Se agrega solo con una frase real y permiso para publicarla.
 - **Control.** `e2e-landing` cubre el cierre en vivo, las condiciones, que cada parte entre en el celular, los seis anchos y la accesibilidad.

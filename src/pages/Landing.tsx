@@ -18,7 +18,7 @@ function Brand() {
   )
 }
 
-const CHORES = ['Sumar los cortes uno por uno', 'Separar efectivo de transferencia', 'Sacar la parte de cada barbero', 'Restar los insumos', 'Confiar en la memoria']
+const CHORES = ['Sumar los cortes uno por uno', 'Separar efectivo de transferencia', 'Sacar la parte de cada barbero']
 
 const INCLUDED = ['Todo tu equipo, cada uno con su acceso', 'Comisión fija o por tramos', 'Productos y gastos del día', 'Historial y métricas', 'Mes a mes, sin débito automático']
 

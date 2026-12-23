@@ -76,7 +76,7 @@ await test('la portada pregunta cuánto quedó y dice las condiciones', async ()
   const s = await open(390)
   const hero = s.page.locator('.lp-hero')
   assert.equal((await hero.locator('h1').innerText()).replace(/\s+/g, ' '), '¿Cuánto te quedó hoy?')
-  assert.equal(await hero.locator('.lp-hero-cta > small').innerText(), CONFIRMED ? `Sin tarjeta. Después, ${PRICE} por mes.` : 'Sin tarjeta para empezar.')
+  assert.equal(await hero.locator('.lp-hero-actions > small').innerText(), CONFIRMED ? `Sin tarjeta. Después, ${PRICE} por mes.` : 'Sin tarjeta para empezar.')
   if (CONFIRMED) assert.match(await s.page.getByTestId('landing-price').innerText(), new RegExp(`\\${PRICE}[\\s\\S]*primeros ${DAYS} días`))
   await s.close()
 })
@@ -124,7 +124,7 @@ await test('cada foto tiene su origen y su licencia documentados', async () => {
   await s.close()
 })
 
-await test('el cierre en vivo siempre cierra, también al anular', async () => {
+await test('el cierre en vivo siempre cierra y se ve dentro del celular', async () => {
   const s = await open(390, '/', { reducedMotion: 'reduce' })
   const { page } = s
   const number = text => Number(text.replace(/\D/g, ''))
@@ -135,21 +135,28 @@ await test('el cierre en vivo siempre cierra, también al anular', async () => {
     await page.waitForFunction(n => Number(document.querySelector('[data-testid=live-owner]').textContent.replace(/\D/g, '')) === n, owner)
     assert.equal(await read('live-total'), total)
     assert.equal(await barbers() + owner, total, 'barberos + dueño = cobrado')
-    assert.equal(await read('live-team'), await barbers(), 'equipo = suma de los barberos')
     assert.equal(await read('live-cash') + await read('live-transfer'), total, 'efectivo + transferencia = cobrado')
   }
-  await check(0, 0)
-  assert.ok(await page.getByRole('button', { name: 'Anular la última' }).isDisabled())
-  await key(/^Corte \$/).tap(); await check(14000, 7000)
-  await key(/^Corte y barba/).tap(); await check(33000, 16500)
-  await key(/^Barba/).tap(); await check(42000, 21000)
+  // Entero dentro de la parte visible del celular (abajo se esfuma).
+  const visible = async locator => {
+    const [box, frame] = [await locator.boundingBox(), await page.locator('.lp-live').boundingBox()]
+    return box.x >= frame.x && box.x + box.width <= frame.x + frame.width && box.y >= frame.y && box.y + box.height <= frame.y + frame.height * 0.85
+  }
+  await check(42000, 21000)
+  await key(/^Corte \$/).tap(); await check(56000, 28000)
+  for (const name of ['Bruno', 'Lautaro', 'Nico']) {
+    const row = page.locator('.lp-live-screen li').first()
+    assert.match(await row.innerText(), new RegExp(name), 'arriba, quien atendió último')
+    assert.ok(await visible(row), `la fila de ${name} se ve`)
+    await key(/^Barba/).tap()
+  }
+  await check(83000, 41500)
   await page.getByText('Listo. Esto ya no lo hacés más a mano.').waitFor()
-  await page.getByRole('button', { name: 'Anular la última' }).tap(); await check(33000, 16500)
-  // Tiene un tope, y el importe más largo entra en la pantalla.
-  for (let i = 0; i < 38; i++) await key(/^Corte y barba/).tap()
+  // Tiene un tope, y el importe más largo entra en la tarjeta.
+  for (let i = 0; i < 36; i++) await key(/^Corte y barba/).tap()
   assert.ok(await key(/^Corte y barba/).isDisabled())
-  const [right, width] = await page.evaluate(() => { const range = document.createRange(); range.selectNodeContents(document.querySelector('.lp-answer')); return [range.getBoundingClientRect().right, document.documentElement.clientWidth] })
-  assert.ok(right <= width, `el importe se sale: ${right} de ${width}`)
+  const [right, limit] = await page.evaluate(() => { const range = document.createRange(); range.selectNodeContents(document.querySelector('.lp-live-card strong')); return [range.getBoundingClientRect().right, document.querySelector('.lp-live-card').getBoundingClientRect().right - 8] })
+  assert.ok(right <= limit, `el importe se sale: ${right} de ${limit}`)
   assert.equal(await page.evaluate(() => document.querySelector('.lp-hero').scrollLeft), 0)
   await s.close()
 })

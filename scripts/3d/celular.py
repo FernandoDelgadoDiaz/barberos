@@ -2,6 +2,8 @@
 #   python scripts/3d/celular.py captura.png salida.png 1040 1640 80 <giro> <inclinación> <balanceo>
 # Ángulos usados: dueño 24 -8 5 · barbero -8 -12 -2 · historial -24 -6 -4. Las capturas salen de
 # scripts/capture-product-screens.mjs a escala 4.
+# Con "-" en lugar de la captura, la pantalla sale lisa y escribe dónde quedan sus esquinas (en píxeles):
+# es el celular de la primera pantalla, donde la cuenta es HTML. Ángulo usado: 17 -7 3.
 import bpy, sys, math
 from mathutils import Vector, Euler
 shot, out = sys.argv[1:3]; W, H, SPP = map(int, sys.argv[3:6]); yaw, pitch, roll = [math.radians(float(x)) for x in sys.argv[6:9]]
@@ -17,11 +19,14 @@ def mat(name, **kw):
 metal = mat('metal', **{'Base Color': lin('B9CBE8'), 'Metallic': 1.0, 'Roughness': .22})
 back = mat('back', **{'Base Color': lin('0A1838'), 'Roughness': .3, 'Coat Weight': 1.0})
 bezel = mat('bezel', **{'Base Color': lin('02040A'), 'Roughness': .12})
-img = bpy.data.images.load(shot); asp = img.size[1]/img.size[0]
+live = shot == '-'; img = None if live else bpy.data.images.load(shot); asp = 3376/1560 if live else img.size[1]/img.size[0]
 sw, sh = 6.8, 6.8*asp
 screen = mat('screen', **{'Base Color': (0, 0, 0, 1), 'Roughness': .08, 'Specular IOR Level': .0, 'Emission Strength': 1.0})
-t = screen.node_tree.nodes.new('ShaderNodeTexImage'); t.image = img; t.interpolation = 'Cubic'
-screen.node_tree.links.new(t.outputs[0], screen.node_tree.nodes['Principled BSDF'].inputs['Emission Color'])
+if live:
+    screen.node_tree.nodes['Principled BSDF'].inputs['Emission Color'].default_value = lin('F5F8FD')
+else:
+    t = screen.node_tree.nodes.new('ShaderNodeTexImage'); t.image = img; t.interpolation = 'Cubic'
+    screen.node_tree.links.new(t.outputs[0], screen.node_tree.nodes['Principled BSDF'].inputs['Emission Color'])
 root = bpy.data.objects.new('root', None); sc.collection.objects.link(root)
 def ring(w, h, r, n=24):
     pts = []
@@ -55,4 +60,9 @@ area((-16, -8, 6), 4, 20, 5200); area((17, -6, 2), 3, 22, 4600, '9CC8FF'); area(
 w = bpy.data.worlds.new('w'); sc.world = w; w.use_nodes = True; w.node_tree.nodes['Background'].inputs[0].default_value = lin('9FB9E6'); w.node_tree.nodes['Background'].inputs[1].default_value = .5
 cd = bpy.data.cameras.new('c'); cam = bpy.data.objects.new('c', cd); sc.collection.objects.link(cam); sc.camera = cam
 cd.lens = 88; cam.location = (0, -44, 0); cam.rotation_euler = (math.radians(90), 0, 0)
+if live:
+    from bpy_extras.object_utils import world_to_camera_view as project
+    bpy.context.view_layer.update()
+    corners = [project(sc, cam, root.matrix_world @ Vector((x*sw/2, y*sh/2, .392))) for x, y in ((-1, 1), (1, 1), (1, -1), (-1, -1))]
+    print('ESQUINAS', [[round(c.x*W, 2), round((1-c.y)*H, 2)] for c in corners])
 sc.render.filepath = out; bpy.ops.render.render(write_still=True)
