@@ -1,7 +1,7 @@
 # Barberos — Endurecimiento precomercial
 
 ## Circuito de cobro (23/12/2026, rama `fix/payment-flow`)
-Sin fusionar ni publicar. No lleva migraciones ni cambia precios, vencimientos o pagos existentes.
+Con PR abierto, sin fusionar ni publicar. Integra la versión publicada el 23/12 (`4296171`). No lleva migraciones ni cambia precios, vencimientos o pagos existentes.
 
 - **Aviso repetido de un pago viejo.** Podía devolver el vencimiento a una fecha anterior y quitar meses pagados. Ahora un pago registrado solo completa lo que falte; nunca acorta.
 - **Base caída al recibir el aviso.** Se respondía "ignorado" y Mercado Pago no volvía a avisar. Ahora se pide reintento.
@@ -10,7 +10,18 @@ Sin fusionar ni publicar. No lleva migraciones ni cambia precios, vencimientos o
 - **Precio.** `MP_PRICE_ARS` se rechaza si no es un entero de 1000 o más (`30.000` se leía como 30).
 - **Pruebas.** `test-payment-flow` (12) y `e2e-payment` (4), con Mercado Pago simulado. Falta un cobro real de punta a punta.
 
-## Estado (22/12/2026, cierre técnico definitivo)
+## P-11 y cierre automático: publicado el 23/12/2026 (PR #32, `4296171`)
+**En producción**, con sus dos migraciones aplicadas. El cierre automático está apagado en todas las barberías y el programador no está activado: encenderlo requiere otra autorización. Los registros quedaron idénticos. Falta observar el primer cierre real. Detalle técnico y reversión: `docs/AUTO_CLOSE.md`.
+
+- **P-11 · Turno en cero.** Cerrar el día antes que el turno dejaba el turno en $0. Ahora hay una sola función que suma las ventas guardadas, cuenta las que ya cerró el día y no reescribe un turno cerrado. Repetir el cierre del día tampoco reemplaza el resumen por ceros. Las comisiones no se recalculan.
+- **Pantallas del barbero.** "Mi día" y "Mi Resumen" siguen contando las ventas después de cerrar el día. Al volver a la app se comprueba el turno antes de permitir otra venta.
+- **Cierre automático.** Configurable por barbería (activado, hora, tiempo sin uso) y apagado por defecto. Corre dentro de la base con Supabase Cron, sin direcciones públicas ni claves. Si los importes no coinciden, el turno queda abierto y el dueño ve un aviso en Inicio.
+- **Revisión propia posterior a `a7e3cdd` (no reemplaza una auditoría independiente).** R-14: un aviso sin resolver podía desaparecer del Inicio del dueño entre muchos cierres nuevos. R-15: si el turno se cerraba solo antes de medianoche, no se podía abrir otro ese día. R-16: faltaba un índice y la tarea se volvía lenta con mucho volumen. R-17: faltaban dos permisos en el script que enciende el programador. R-18: sin horario del local cargado, el cierre automático podía cerrar con el local abierto; ahora no cierra y avisa. Los cinco, corregidos y probados.
+- **Migraciones aplicadas:** `20261224090000_shift_close_core.sql` y `20261224100000_auto_close_shifts.sql`.
+
+Próxima acción: observar el primer cierre real y, con autorización, publicar `fix/payment-flow`. No tuvo auditoría independiente: hubo dos revisiones propias. Ya no hace falta cerrar el turno antes que el día.
+
+## Estado anterior (22/12/2026, cierre técnico definitivo)
 Sobre la auditoría final de OpenAI a `b172421`. Sin fusionar ni publicar; ninguna migración aplicada. Después de esto el desarrollo queda congelado hasta la publicación autorizada.
 
 - **R-8 · Reversión exacta de la anulación.** En producción la función se aplicó sin los comentarios del archivo, así que reaplicar la migración original deja otra huella. Ahora se toma en T0 una copia exacta, solo lectura (`scripts/release/capture-void-attention.sql`), con definición, propietario y permisos, y se guarda en privado. Es la reversión. El ensayo parte de la huella de producción y comprueba que la copia la restaura, también si cambiaron el propietario o los permisos.
