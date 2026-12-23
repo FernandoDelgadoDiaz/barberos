@@ -59,13 +59,14 @@ function clientFor(rows, failTable = '', nullCount = false) {
     const builder = {
       select(columns, options={}) { assert.equal(columns,'id'); q.head=options.head===true; return builder },
       eq(key,value) { q.filters.push({key,value,op:'eq'}); return builder },
+      in(key,value) { q.filters.push({key,value,op:'in'}); return builder },
       gt(key,value) { q.filters.push({key,value,op:'gt'}); return builder },
       limit(n) { q.limit=n; return builder },
       abortSignal(s) { q.signal=s; return builder },
       then(resolve) {
         requests.push(q)
         if (failTable===table || q.signal.aborted) return resolve({error:{message:'forced error'},data:null,count:null})
-        const filtered=rows[table].filter(r=>q.filters.every(f=>f.op==='eq'?r[f.key]===f.value:r[f.key]>f.value))
+        const filtered=rows[table].filter(r=>q.filters.every(f=>f.op==='eq'?r[f.key]===f.value:f.op==='in'?f.value.includes(r[f.key]):r[f.key]>f.value))
         return resolve({error:null,data:q.head?null:filtered.slice(0,q.limit).map(r=>({id:r.id})),count:q.head&&!nullCount?filtered.length:null})
       }
     }
@@ -86,6 +87,9 @@ await test('Scoped read-only queries ignore archived people, inactive catalog, a
 await test('Real completed service counts; count scope remains the same',async()=>{
   const data=structuredClone(seed)
   data.service_logs.push({id:'real',tenant_id:tenant.id,status:'completed',price_charged:12000})
+  assert.equal((await readOwnerSetupCounts(clientFor(data).client,tenant.id,signal)).firstAttention,true)
+  // Cerrar el día pasa la venta a 'closed': sigue siendo una primera atención.
+  data.service_logs.at(-1).status='closed'
   assert.equal((await readOwnerSetupCounts(clientFor(data).client,tenant.id,signal)).firstAttention,true)
 })
 for(const table of ['profiles','services_catalog','service_logs']) {

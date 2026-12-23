@@ -68,7 +68,7 @@ export const handler = async (event: NetlifyFunctionEvent) => {
     const body: RequestBody = JSON.parse(event.body)
 
     // Validate required fields
-    if (!body.barber_id || !body.date) {
+    if (!body.barber_id || !/^\d{4}-\d{2}-\d{2}$/.test(body.date ?? '')) {
       return {
         statusCode: 400,
         headers,
@@ -95,104 +95,29 @@ export const handler = async (event: NetlifyFunctionEvent) => {
 
     const tenantId = barberProfile.tenant_id
 
-    // 2. Aggregate service logs for the given date
-    const argTodayParts = body.date.split('-')
-    const argTomorrow = new Date(Date.UTC(+argTodayParts[0], +argTodayParts[1] - 1, +argTodayParts[2] + 1)).toISOString().split('T')[0]
-    const logsStartUTC = `${body.date}T03:00:00Z`
-    const logsEndUTC = `${argTomorrow}T02:59:59.999Z`
+    // El resumen se recalcula en la base con todas las líneas válidas del día, en una
+    // sola transacción (close_day, migración 20261224090000): repetir el cierre nunca
+    // reemplaza los importes por ceros ni cuenta dos veces.
+    const { data, error: closeError } = await supabase.rpc('close_day', {
+      p_tenant_id: tenantId,
+      p_barber_id: body.barber_id,
+      p_date: body.date,
+    })
+    const outcome = data as { result: 'closed' | 'charge_in_progress'; summary?: DailySummary } | null
 
-    const { data: logs, error: logsError } = await supabase
-      .from('service_logs')
-      .select('price_charged, barber_earning, owner_earning')
-      .eq('barber_id', body.barber_id)
-      .eq('tenant_id', tenantId)
-      .eq('status', 'completed')
-      .gte('started_at', logsStartUTC)
-      .lte('started_at', logsEndUTC)
-
-    if (logsError) {
-      console.error('Logs aggregation error:', logsError)
+    if (closeError || !outcome) {
+      console.error('Day close error:', closeError)
+      return { statusCode: 500, headers, body: JSON.stringify({ error: 'Failed to close the day' }) }
+    }
+    if (outcome.result === 'charge_in_progress') {
       return {
-        statusCode: 500,
+        statusCode: 409,
         headers,
-        body: JSON.stringify({ error: 'Failed to aggregate service logs' }),
+        body: JSON.stringify({ error: 'Se está guardando un cobro. Esperá unos segundos y volvé a intentar.', code: 'CHARGE_IN_PROGRESS' }),
       }
     }
 
-    // Calculate totals.
-    // Una venta de productos sin servicio se guarda como una fila portadora con
-    // price_charged 0: suma plata (owner_earnings) pero NO cuenta como servicio.
-    const totalServices = logs.filter(log => log.price_charged > 0).length
-    const totalRevenue = logs.reduce((sum, log) => sum + log.price_charged, 0)
-    const barberEarnings = logs.reduce((sum, log) => sum + log.barber_earning, 0)
-    const ownerEarnings = logs.reduce((sum, log) => sum + log.owner_earning, 0)
-
-    // 3. Upsert into daily_summaries
-    const summary: Omit<DailySummary, 'id'> = {
-      tenant_id: tenantId,
-      barber_id: body.barber_id,
-      summary_date: body.date,
-      total_services: totalServices,
-      total_revenue: totalRevenue,
-      barber_earnings: barberEarnings,
-      owner_earnings: ownerEarnings,
-    }
-
-    const { data: upsertedSummary, error: upsertError } = await supabase
-      .from('daily_summaries')
-      .upsert(summary, {
-        onConflict: 'tenant_id,barber_id,summary_date',
-        ignoreDuplicates: false,
-      })
-      .select()
-      .single()
-
-    if (upsertError) {
-      console.error('Upsert error:', upsertError)
-      return {
-        statusCode: 500,
-        headers,
-        body: JSON.stringify({ error: 'Failed to save daily summary' }),
-      }
-    }
-
-    // 4. Mark service logs as closed
-    const { error: updateError } = await supabase
-      .from('service_logs')
-      .update({ status: 'closed' })
-      .eq('barber_id', body.barber_id)
-      .eq('tenant_id', tenantId)
-      .eq('status', 'completed')
-      .gte('started_at', logsStartUTC)
-      .lte('started_at', logsEndUTC)
-
-    if (updateError) {
-      console.error('Failed to mark logs as closed:', updateError)
-      // Rollback: delete the newly created summary
-      await supabase
-        .from('daily_summaries')
-        .delete()
-        .eq('id', upsertedSummary.id)
-      return {
-        statusCode: 500,
-        headers,
-        body: JSON.stringify({ error: 'Failed to close service logs' }),
-      }
-    }
-
-    // 5. Return success with full summary
-    return {
-      statusCode: 200,
-      headers,
-      body: JSON.stringify({
-        summary: upsertedSummary,
-        breakdown: logs.map(log => ({
-          price_charged: log.price_charged,
-          barber_earning: log.barber_earning,
-          owner_earning: log.owner_earning,
-        })),
-      }),
-    }
+    return { statusCode: 200, headers, body: JSON.stringify({ summary: outcome.summary }) }
   } catch (error: unknown) {
     console.error('Unhandled error:', error)
     const errorMessage = error instanceof Error ? error.message : 'Internal server error'

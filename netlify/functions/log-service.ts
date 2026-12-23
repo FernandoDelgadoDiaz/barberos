@@ -146,6 +146,17 @@ interface NetlifyFunctionEvent {
   headers: Record<string, string>
 }
 
+// La base rechaza una venta si el turno se cerró (trigger guard_shift_open).
+const isShiftClosedError = (error: { message?: string }) => error.message === 'shift_closed'
+const shiftClosedResponse = (headers: Record<string, string>) => ({
+  statusCode: 409,
+  headers,
+  body: JSON.stringify({
+    error: 'Este turno ya no está abierto y la venta no se guardó. Actualizá la pantalla para seguir.',
+    code: 'SHIFT_NOT_OPEN',
+  }),
+})
+
 export const handler = async (event: NetlifyFunctionEvent) => {
   // CORS headers
   const headers = {
@@ -404,11 +415,7 @@ export const handler = async (event: NetlifyFunctionEvent) => {
 
       if (shiftError || !shift) {
         console.error('Shift validation error:', shiftError)
-        return {
-          statusCode: 400,
-          headers,
-          body: JSON.stringify({ error: 'Invalid shift: shift not found, already closed, or does not belong to barber/tenant' }),
-        }
+        return shiftClosedResponse(headers)
       }
     }
 
@@ -549,6 +556,7 @@ export const handler = async (event: NetlifyFunctionEvent) => {
       console.error('Appointment data:', appointmentData)
       console.error('Supabase URL:', supabaseUrl)
       console.error('Tenant ID:', tenantId)
+      if (isShiftClosedError(appointmentError)) return shiftClosedResponse(headers)
       return {
         statusCode: 500,
         headers,
@@ -570,7 +578,7 @@ export const handler = async (event: NetlifyFunctionEvent) => {
       .select('*', { count: 'exact', head: true })
       .eq('barber_id', body.barber_id)
       .eq('tenant_id', tenantId)
-      .eq('status', 'completed')
+      .in('status', ['completed', 'closed']) // el cierre del día no reinicia la numeración
       .gt('price_charged', 0)
 
     if (body.shift_id) {
@@ -663,6 +671,7 @@ export const handler = async (event: NetlifyFunctionEvent) => {
           await supabase.from('service_logs').delete().eq('id', logId)
         }
         await supabase.from('appointments').delete().eq('id', appointment.id)
+        if (isShiftClosedError(logError)) return shiftClosedResponse(headers)
         return {
           statusCode: 500,
           headers,

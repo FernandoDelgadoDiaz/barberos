@@ -36,6 +36,10 @@ export type Tenant = {
   grace_days?: number
   last_payment_at?: string | null
   last_payment_id?: string | null
+  auto_close_enabled?: boolean
+  auto_close_time?: string
+  auto_close_idle_minutes?: number
+  timezone?: string
 }
 
 export type Profile = {
@@ -138,6 +142,21 @@ export type Shift = {
   owner_earnings: number
   created_at?: string
   updated_at?: string | null
+  /** Quién lo cerró; null en los turnos cerrados antes de registrar este dato. */
+  close_source?: 'manual' | 'auto' | null
+}
+
+export type ShiftCloseEvent = {
+  id: string
+  tenant_id: string
+  shift_id: string
+  barber_id: string
+  kind: 'auto_closed' | 'attention_needed'
+  reason: string
+  shift_started_at: string
+  total_services: number | null
+  total_revenue: number | null
+  created_at: string
 }
 
 export type Appointment = {

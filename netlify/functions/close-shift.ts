@@ -28,11 +28,18 @@ interface Shift {
   barber_id: string
   started_at: string
   closed_at: string | null
-  status: 'open' | 'closed'
+  status: 'open' | 'paused' | 'closed'
+  close_source: 'manual' | 'auto' | null
   total_services: number
   total_revenue: number
   barber_earnings: number
   owner_earnings: number
+}
+
+interface CloseShiftResult {
+  result: 'closed' | 'already_closed' | 'charge_in_progress' | 'not_found'
+  shift?: Shift
+  issues?: string[]
 }
 
 interface NetlifyFunctionEvent {
@@ -98,7 +105,7 @@ export const handler = async (event: NetlifyFunctionEvent) => {
       .eq('id', body.barber_id)
       .eq('user_id', user.id)
       .single()
-    if (profileCheckError || !profileCheck) {
+    if (profileCheckError || !profileCheck || profileCheck.tenant_id !== body.tenant_id) {
       return { statusCode: 403, headers, body: JSON.stringify({ error: 'Forbidden' }) }
     }
 
@@ -113,101 +120,47 @@ export const handler = async (event: NetlifyFunctionEvent) => {
       return { statusCode: 403, headers, body: JSON.stringify({ error: 'Tenant suspendido' }) }
     }
 
-    // 1. Verify shift exists, is open, and belongs to the given barber & tenant
-    const { data: shift, error: shiftError } = await timeout(
-      supabase
-        .from('shifts')
-        .select('*')
-        .eq('id', body.shift_id)
-        .eq('tenant_id', body.tenant_id)
-        .eq('barber_id', body.barber_id)
-        .eq('status', 'open')
-        .single(),
+    // El cálculo y el cierre ocurren en la base, en una sola transacción que bloquea
+    // el turno (close_shift, migración 20261224090000). Es la misma función que usa
+    // el cierre automático. Suma las líneas guardadas, también las que el cierre del
+    // día ya marcó como cerradas; no recalcula comisiones.
+    const { data, error: closeError } = await timeout(
+      Promise.resolve(supabase.rpc('close_shift', {
+        p_shift_id: body.shift_id,
+        p_tenant_id: body.tenant_id,
+        p_barber_id: body.barber_id,
+      })),
       TIMEOUT_MS
     )
+    const outcome = data as CloseShiftResult | null
 
-    if (shiftError || !shift) {
-      console.error('Shift validation error:', shiftError)
+    if (closeError || !outcome) {
+      console.error('Shift close error:', closeError)
+      return { statusCode: 500, headers, body: JSON.stringify({ error: 'Failed to close shift' }) }
+    }
+    if (outcome.result === 'not_found') {
       return {
         statusCode: 404,
         headers,
-        body: JSON.stringify({ error: 'Shift not found, already closed, or does not belong to specified barber/tenant' }),
+        body: JSON.stringify({ error: 'Shift not found or does not belong to specified barber/tenant' }),
       }
     }
-
-    // 2. Aggregate service logs for this shift
-    const { data: logs, error: logsError } = await timeout(
-      supabase
-        .from('service_logs')
-        .select('price_charged, barber_earning, owner_earning')
-        .eq('shift_id', body.shift_id)
-        .eq('tenant_id', body.tenant_id)
-        .eq('barber_id', body.barber_id)
-        .eq('status', 'completed'),
-      TIMEOUT_MS
-    )
-
-    if (logsError) {
-      console.error('Logs aggregation error:', logsError)
+    if (outcome.result === 'charge_in_progress') {
       return {
-        statusCode: 500,
+        statusCode: 409,
         headers,
-        body: JSON.stringify({ error: 'Failed to aggregate service logs' }),
+        body: JSON.stringify({ error: 'Se está guardando un cobro en este turno. Esperá unos segundos y volvé a intentar.', code: 'CHARGE_IN_PROGRESS' }),
       }
     }
+    if (outcome.issues?.length) console.warn('Shift closed with inconsistencies:', body.shift_id, outcome.issues)
 
-    // Ensure logs is an array
-    const safeLogs = logs || []
-
-    // Calculate totals.
-    // Una venta de productos sin servicio se guarda como una fila portadora con
-    // price_charged 0: suma plata (owner_earnings) pero NO cuenta como servicio.
-    const totalServices = safeLogs.filter((log: { price_charged: number }) => log.price_charged > 0).length
-    const totalRevenue = safeLogs.reduce((sum, log) => sum + log.price_charged, 0)
-    const barberEarnings = safeLogs.reduce((sum, log) => sum + log.barber_earning, 0)
-    const ownerEarnings = safeLogs.reduce((sum, log) => sum + log.owner_earning, 0)
-
-    // 3. Update shift with totals and close it
-    const updates: Partial<Shift> = {
-      closed_at: new Date().toISOString(),
-      status: 'closed',
-      total_services: totalServices,
-      total_revenue: totalRevenue,
-      barber_earnings: barberEarnings,
-      owner_earnings: ownerEarnings,
-    }
-
-    const { data: updatedShift, error: updateError } = await timeout(
-      supabase
-        .from('shifts')
-        .update(updates)
-        .eq('id', body.shift_id)
-        .select()
-        .single(),
-      TIMEOUT_MS
-    )
-
-    if (updateError) {
-      console.error('Shift update error:', updateError)
-      return {
-        statusCode: 500,
-        headers,
-        body: JSON.stringify({ error: 'Failed to close shift' }),
-      }
-    }
-
-    // 4. Return success with full shift
+    // Repetir el cierre devuelve el turno tal como quedó, sin volver a escribirlo.
     return {
       statusCode: 200,
       headers,
       body: JSON.stringify({
-        shift: updatedShift,
-        breakdown: safeLogs.map(log => ({
-          price_charged: log.price_charged,
-          barber_earning: log.barber_earning,
-          owner_earning: log.owner_earning,
-        })),
-        message: 'Shift closed successfully',
+        shift: outcome.shift,
+        message: outcome.result === 'already_closed' ? 'Shift was already closed' : 'Shift closed successfully',
       }),
     }
   } catch (error: unknown) {

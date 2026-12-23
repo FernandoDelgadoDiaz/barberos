@@ -53,7 +53,7 @@ export async function readOwnerSetupCounts(
       .eq('tenant_id', tenantId).eq('category', 'producto').eq('is_active', true).abortSignal(signal),
     // A product-only sale isn't a service. Limit the historical read to existence.
     client.from('service_logs').select('id')
-      .eq('tenant_id', tenantId).eq('status', 'completed').gt('price_charged', 0).limit(1).abortSignal(signal),
+      .eq('tenant_id', tenantId).in('status', ['completed', 'closed']).gt('price_charged', 0).limit(1).abortSignal(signal),
   ])
   if (attention.error || !Array.isArray(attention.data)) throw new Error('No pudimos comprobar la primera atención.')
   return {

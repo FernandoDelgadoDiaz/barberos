@@ -5,6 +5,7 @@ import { supabase } from '../../config/supabase'
 import type { CommissionRule, CommissionRules, Tenant } from '../../types'
 import { TENANT_COVER_BUCKET, getTenantCoverUrl, prepareCoverImage } from '../../utils/tenantCover'
 import { TENANT_LOGO_BUCKET, getTenantLogoUrl, prepareTenantLogo } from '../../utils/tenantLogo'
+import { AUTO_CLOSE_DEFAULTS, AUTO_CLOSE_IDLE_OPTIONS, autoCloseTimeError } from '../../utils/autoClose'
 import { TenantLogoAvatar } from '../../components/owner/TenantLogoAvatar'
 import '../../styles/owner-premium.css'
 
@@ -27,6 +28,13 @@ export function Settings() {
     closing_time: '21:00',
   })
 
+  const [autoClose, setAutoClose] = useState<{ enabled: boolean; time: string; idleMinutes: number }>({ ...AUTO_CLOSE_DEFAULTS })
+  // Sin la migración aplicada el dato no viene: la sección no se muestra.
+  const autoCloseAvailable = tenant?.auto_close_enabled !== undefined
+  const autoCloseIssue = autoCloseAvailable && autoClose.enabled
+    ? autoCloseTimeError(tenantForm.opening_time, tenantForm.closing_time, autoClose.time)
+    : null
+
   // Commission rules
   const [commissionRules, setCommissionRules] = useState<CommissionRules>({
     rules: [],
@@ -48,6 +56,11 @@ export function Settings() {
         name: tenant.name || '',
         opening_time: tenant.opening_time || '09:00',
         closing_time: tenant.closing_time || '21:00',
+      })
+      setAutoClose({
+        enabled: tenant.auto_close_enabled ?? AUTO_CLOSE_DEFAULTS.enabled,
+        time: (tenant.auto_close_time ?? AUTO_CLOSE_DEFAULTS.time).slice(0, 5),
+        idleMinutes: tenant.auto_close_idle_minutes ?? AUTO_CLOSE_DEFAULTS.idleMinutes,
       })
       setCoverPosition(tenant.cover_image_position ?? 50)
       setCommissionRules(tenant.commission_rules || {
@@ -334,11 +347,21 @@ export function Settings() {
         return
       }
 
+      if (autoCloseIssue) {
+        setError(autoCloseIssue)
+        return
+      }
+
       const updates: Partial<Tenant> = {
         name: tenantForm.name.trim(),
         opening_time: tenantForm.opening_time,
         closing_time: tenantForm.closing_time,
         commission_rules: commissionRules,
+        ...(autoCloseAvailable && {
+          auto_close_enabled: autoClose.enabled,
+          auto_close_time: autoClose.time || AUTO_CLOSE_DEFAULTS.time,
+          auto_close_idle_minutes: autoClose.idleMinutes,
+        }),
       }
 
       const { data, error } = await supabase
@@ -592,6 +615,44 @@ export function Settings() {
           </div>
         </div>
       </div>
+
+      {autoCloseAvailable && (
+        <section className="premium-settings-section premium-auto-close" aria-labelledby="auto-close-title">
+          <h2 id="auto-close-title">Cierre automático de turnos</h2>
+          <label className="premium-auto-close-toggle">
+            <span>
+              <strong>Cerrar los turnos olvidados</strong>
+              <small>Si un barbero se va sin cerrar su turno, Barberos lo cierra con sus ventas y comisiones tal como se registraron.</small>
+            </span>
+            <input type="checkbox" role="switch" checked={autoClose.enabled}
+              onChange={(e) => setAutoClose({ ...autoClose, enabled: e.target.checked })} />
+          </label>
+          {autoClose.enabled && (
+            <>
+              <div className="premium-settings-time-grid premium-auto-close-fields">
+                <div>
+                  <label htmlFor="auto-close-time">Cerrar a partir de las</label>
+                  <input id="auto-close-time" type="time" value={autoClose.time}
+                    aria-invalid={autoCloseIssue !== null} aria-describedby="auto-close-help"
+                    onChange={(e) => setAutoClose({ ...autoClose, time: e.target.value })} />
+                </div>
+                <div>
+                  <label htmlFor="auto-close-idle">Después de estar sin uso</label>
+                  <select id="auto-close-idle" value={autoClose.idleMinutes}
+                    onChange={(e) => setAutoClose({ ...autoClose, idleMinutes: Number(e.target.value) })}>
+                    {[...new Set([...AUTO_CLOSE_IDLE_OPTIONS, autoClose.idleMinutes])].sort((a, b) => a - b).map(m => (
+                      <option key={m} value={m}>{m === 60 ? '1 hora' : m === 90 ? '1 hora y media' : m % 60 === 0 ? `${m / 60} horas` : `${m} minutos`}</option>
+                    ))}
+                  </select>
+                </div>
+              </div>
+              <p id="auto-close-help" className={autoCloseIssue ? 'premium-auto-close-error' : 'premium-auto-close-help'} role={autoCloseIssue ? 'alert' : undefined}>
+                {autoCloseIssue ?? 'Si todavía hay ventas a esa hora, espera. Los turnos que quedaron abiertos de días anteriores también se cierran.'}
+              </p>
+            </>
+          )}
+        </section>
+      )}
 
       {/* Sección 2 — Reglas de comisión */}
       <div className="premium-settings-section premium-settings-rules" style={{ background: '#fff', border: '0.5px solid #e0e0e0', borderRadius: '10px', padding: '32px', marginBottom: '24px' }}>

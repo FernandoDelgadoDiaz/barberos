@@ -101,7 +101,10 @@ export function Summary() {
   const [monthName, setMonthName] = useState('')
   const [refreshTrigger, setRefreshTrigger] = useState(0)
 
-  const activeLogs = logs.filter(log => log.status === 'completed')
+  // Cerrar el día marca las líneas como 'closed': siguen contando en el total.
+  const activeLogs = logs.filter(log => log.status === 'completed' || log.status === 'closed')
+  // Ventas todavía no incluidas en el cierre del día.
+  const pendingLogs = logs.filter(log => log.status === 'completed')
 
   const clientGroups = (() => {
     const groupMap = new Map<string, ServiceLog[]>()
@@ -251,7 +254,7 @@ export function Summary() {
         }
 
         // Calculate summary using only logs and shifts (ignore daily_summaries for calculation)
-        const activeLogs = logsData.filter(log => log.status === 'completed')
+        const activeLogs = logsData.filter(log => log.status === 'completed' || log.status === 'closed')
         // Contar servicios excluye las filas portadoras de ventas sueltas de productos;
         // las sumas de plata más abajo sí las incluyen.
         const totalServices = activeLogs.filter(isRealService).length
@@ -454,6 +457,15 @@ export function Summary() {
                 </div>
               </div>
             )}
+            {pendingLogs.length > 0 && (
+              <div style={{ marginTop: '16px' }}>
+                <p style={{ color: C.slate600, fontSize: '14px', fontFamily: fontBody, margin: '0 0 12px' }}>Registraste ventas después del cierre. Actualizalo para incluirlas.</p>
+                <button onClick={handleCloseDay} disabled={closingDay}
+                  style={{ width: '100%', minHeight: '44px', background: C.blueBg, color: C.blue, border: `1px solid ${C.blueSoft}`, borderRadius: '12px', padding: '12px 22px', fontFamily: fontBody, fontWeight: 600, fontSize: '14px', cursor: closingDay ? 'not-allowed' : 'pointer', opacity: closingDay ? 0.6 : 1 }}>
+                  {closingDay ? 'Procesando...' : 'Actualizar el cierre'}
+                </button>
+              </div>
+            )}
           </div>
         ) : (
           <>
@@ -596,6 +608,7 @@ export function Summary() {
                   <div style={{ flex: 1, minWidth: 0 }}>
                     <div style={{ fontFamily: fontBody, fontWeight: 500, fontSize: '14px', color: C.ink, marginBottom: '3px' }}>
                       {formatTime(shift.started_at)} — {shift.closed_at ? formatTime(shift.closed_at) : 'En curso'}
+                      {shift.close_source === 'auto' && <span style={{ color: C.slate500, fontWeight: 400 }}> · automático</span>}
                     </div>
                     <div style={{ fontFamily: fontBody, fontSize: '13px', color: C.slate500 }}>
                       {shift.total_services} servicios · ${shift.total_revenue.toLocaleString()}

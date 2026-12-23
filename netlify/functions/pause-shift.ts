@@ -18,6 +18,7 @@ interface Shift {
   started_at: string
   closed_at: string | null
   paused_at: string | null
+  last_activity_at?: string | null
   status: 'open' | 'paused' | 'closed'
   total_services: number
   total_revenue: number
@@ -148,14 +149,26 @@ export const handler = async (event: NetlifyFunctionEvent) => {
     const updates: Partial<Shift> = {
       status: newStatus,
       paused_at: pausedAt,
+      last_activity_at: new Date().toISOString(), // el cierre automático espera desde acá
     }
 
     const { data: updatedShift, error: updateError } = await supabase
       .from('shifts')
       .update(updates)
       .eq('id', body.shift_id)
+      .eq('tenant_id', body.tenant_id)
+      // Si el turno se cerró o cambió mientras tanto, no se lo reabre.
+      .eq('status', currentStatus)
       .select()
-      .single()
+      .maybeSingle()
+
+    if (!updateError && !updatedShift) {
+      return {
+        statusCode: 409,
+        headers,
+        body: JSON.stringify({ error: 'El turno cambió de estado. Actualizá la pantalla.', code: 'SHIFT_CHANGED' }),
+      }
+    }
 
     if (updateError) {
       console.error('Shift update error:', updateError)

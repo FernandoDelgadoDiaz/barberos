@@ -1,4 +1,5 @@
 import { createClient } from '@supabase/supabase-js'
+import { belongsToPreviousWorkday } from '../../src/utils/autoClose.ts'
 
 const supabaseUrl = process.env.SUPABASE_URL!
 const supabaseServiceKey = process.env.SUPABASE_SERVICE_ROLE_KEY!
@@ -132,7 +133,7 @@ export const handler = async (event: NetlifyFunctionEvent) => {
     // Verify tenant is active — block suspended tenants from writing data
     const { data: tenantStatus } = await supabase
       .from('tenants')
-      .select('is_active')
+      .select('is_active, auto_close_enabled, auto_close_time, opening_time, timezone')
       .eq('id', tenantId)
       .single()
 
@@ -149,46 +150,16 @@ export const handler = async (event: NetlifyFunctionEvent) => {
       }
     }
 
-    // 2. Check for any shift today for this barber + tenant (any status)
-    const { start: todayStart, end: todayEnd } = getArgentinaDayRange()
-
-    const { data: todayShift, error: todayShiftError } = await supabase
-      .from('shifts')
-      .select('id, status, started_at')
-      .eq('barber_id', body.barber_id)
-      .eq('tenant_id', tenantId)
-      .gte('started_at', todayStart)
-      .lte('started_at', todayEnd)
-      .maybeSingle()
-
-    if (todayShiftError) {
-      console.error('Today shift query error:', todayShiftError)
-      return {
-        statusCode: 500,
-        headers,
-        body: JSON.stringify({ error: 'Failed to query today shifts' }),
-      }
-    }
-
-    // If any shift exists today (open, paused, or closed), reject new shift creation
-    if (todayShift) {
-      return {
-        statusCode: 400,
-        headers,
-        body: JSON.stringify({
-          error: 'Ya existe un turno hoy. Solo se permite un turno por día por barbero.',
-          existing_shift: todayShift
-        }),
-      }
-    }
-
-    // 3. Check for existing open shift for this barber + tenant (legacy duplicate protection)
-    const { data: existingShift, error: shiftError } = await supabase
+    // 2. An active shift (open or paused, from any day) is returned instead of
+    // creating a second one: the app may have been showing an old state.
+    const { data: activeShift, error: shiftError } = await supabase
       .from('shifts')
       .select('*')
       .eq('barber_id', body.barber_id)
       .eq('tenant_id', tenantId)
-      .eq('status', 'open')
+      .in('status', ['open', 'paused'])
+      .order('started_at', { ascending: false })
+      .limit(1)
       .maybeSingle()
 
     if (shiftError) {
@@ -200,14 +171,48 @@ export const handler = async (event: NetlifyFunctionEvent) => {
       }
     }
 
-    // If open shift exists, return it (no duplicate)
-    if (existingShift) {
+    if (activeShift) {
       return {
         statusCode: 200,
         headers,
         body: JSON.stringify({
-          shift: existingShift,
+          shift: activeShift,
           message: 'Open shift already exists',
+        }),
+      }
+    }
+
+    // 3. One shift per Argentina day and barber
+    const { start: todayStart, end: todayEnd } = getArgentinaDayRange()
+
+    const { data: todayShift, error: todayShiftError } = await supabase
+      .from('shifts')
+      .select('id, status, started_at, close_source')
+      .eq('barber_id', body.barber_id)
+      .eq('tenant_id', tenantId)
+      .gte('started_at', todayStart)
+      .lte('started_at', todayEnd)
+      .order('started_at', { ascending: false })
+      .limit(1)
+      .maybeSingle()
+
+    if (todayShiftError) {
+      console.error('Today shift query error:', todayShiftError)
+      return {
+        statusCode: 500,
+        headers,
+        body: JSON.stringify({ error: 'Failed to query today shifts' }),
+      }
+    }
+
+    // Un turno que cerró el sistema no impide seguir trabajando ese día.
+    if (todayShift && todayShift.close_source !== 'auto' && !belongsToPreviousWorkday(todayShift.started_at, new Date(), tenantStatus)) {
+      return {
+        statusCode: 400,
+        headers,
+        body: JSON.stringify({
+          error: 'Ya existe un turno hoy. Solo se permite un turno por día por barbero.',
+          existing_shift: todayShift
         }),
       }
     }

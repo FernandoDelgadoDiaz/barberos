@@ -1,4 +1,4 @@
-import { useState, useEffect, useRef } from 'react'
+import { useState, useEffect, useRef, useCallback } from 'react'
 import { createPortal } from 'react-dom'
 import { useTenantStore } from '../../stores/tenantStore'
 import { supabase } from '../../config/supabase'
@@ -69,6 +69,14 @@ function extractErrorMessage(payload: unknown, fallback: string): string {
   return fallback
 }
 
+/** La venta llegó a un turno que ya no estaba abierto (cerrado o pausado desde otro lado). */
+class ShiftNotOpenError extends Error {}
+
+const argentinaDay = (iso: string | number | Date) =>
+  new Date(iso).toLocaleDateString('en-CA', { timeZone: 'America/Argentina/Buenos_Aires' })
+
+type ClosedShift = Pick<Shift, 'id' | 'started_at' | 'closed_at' | 'close_source' | 'total_services' | 'barber_earnings'>
+
 interface ServiceWithEstimation extends ServiceCatalog {
   estimatedEarning: number
 }
@@ -119,6 +127,13 @@ export function Dashboard() {
   // Synchronous lock against double submission: `processing` only disables the
   // button after React re-renders, so two fast taps could both reach fetch().
   const submittingRef = useRef(false)
+  // Último turno cerrado, solo cuando no hay uno activo.
+  const [lastClosedShift, setLastClosedShift] = useState<ClosedShift | null>(null)
+  const [shiftNotice, setShiftNotice] = useState<string | null>(null)
+  // Al volver a la app se comprueba el turno antes de permitir otra venta: pudo
+  // haberse cerrado solo, o desde otro teléfono, mientras estaba en segundo plano.
+  const [syncingShift, setSyncingShift] = useState(false)
+  const syncRef = useRef({ running: false, at: 0 })
 
   const resetWizard = () => {
     setWizardStep(0)
@@ -195,12 +210,7 @@ export function Dashboard() {
             setShiftStatus(activeShift.status) // 'open' or 'paused'
             setCurrentShift(activeShift)
             setActiveShiftId(activeShift.id)
-          }
-        } else {
-          if (isMounted) {
-            setShiftStatus(prev => prev === 'closed' ? 'closed' : 'no_shift')
-            setCurrentShift(null)
-            setActiveShiftId(null)
+            setLastClosedShift(null)
           }
         }
 
@@ -221,7 +231,7 @@ export function Dashboard() {
         } else {
           const { data: closedShift } = await supabase
             .from('shifts')
-            .select('id, started_at')
+            .select('id, started_at, closed_at, close_source, total_services, barber_earnings')
             .eq('tenant_id', tenant.id)
             .eq('barber_id', profile.id)
             .eq('status', 'closed')
@@ -229,6 +239,17 @@ export function Dashboard() {
             .limit(1)
             .maybeSingle()
           shiftIdForLogs = closedShift?.id ?? null
+          if (isMounted) {
+            // "Turno cerrado, hasta mañana" vale solo para el turno que el barbero cerró
+            // hoy. Con la app abierta desde ayer, o tras un cierre automático, se ofrece
+            // iniciar el turno.
+            const closedByHandToday = !!closedShift?.closed_at && closedShift.close_source !== 'auto' &&
+              argentinaDay(closedShift.closed_at) === argentinaDay(Date.now())
+            setShiftStatus(prev => prev === 'closed' && closedByHandToday ? 'closed' : 'no_shift')
+            setCurrentShift(null)
+            setActiveShiftId(null)
+            setLastClosedShift((closedShift as ClosedShift | null) ?? null)
+          }
           if (closedShift?.started_at && isMounted) {
             const d = new Date(closedShift.started_at)
             const formatted = d.toLocaleDateString('es-AR', {
@@ -247,7 +268,8 @@ export function Dashboard() {
             .select('*')
             .eq('tenant_id', tenant.id)
             .eq('barber_id', profile.id)
-            .eq('status', 'completed')
+            // Cerrar el día marca las líneas como 'closed'; siguen siendo de este turno.
+            .in('status', ['completed', 'closed'])
             .eq('shift_id', shiftIdForLogs)
             .order('started_at', { ascending: false })
           if (logsError) throw logsError
@@ -304,6 +326,53 @@ export function Dashboard() {
     return () => { isMounted = false; setLoading(false) }
   }, [tenant, profile, setActiveShiftId, refreshTrigger])
 
+  const syncShift = useCallback(async () => {
+    if (!tenant?.id || !profile?.id || submittingRef.current || shiftLoading || shiftStatus === 'loading') return
+    if (syncRef.current.running || Date.now() - syncRef.current.at < 3000) return
+    syncRef.current = { running: true, at: Date.now() }
+    setSyncingShift(true)
+    // Sin señal no se deja al barbero esperando: el servidor igual rechaza una venta
+    // sobre un turno cerrado.
+    const release = window.setTimeout(() => setSyncingShift(false), 5000)
+    try {
+      const { data, error: syncError } = await supabase
+        .from('shifts')
+        .select('id, status')
+        .eq('tenant_id', tenant.id)
+        .eq('barber_id', profile.id)
+        .in('status', ['open', 'paused'])
+        .maybeSingle()
+      if (syncError) return
+      const sameShift = (data?.id ?? null) === activeShiftId && (!data || data.status === shiftStatus)
+      const staleClosed = !data && shiftStatus === 'closed' && !!lastClosedShift?.closed_at &&
+        argentinaDay(lastClosedShift.closed_at) !== argentinaDay(Date.now())
+      if (sameShift && !staleClosed) return
+      if (activeShiftId && data?.id !== activeShiftId) {
+        resetWizard() // lo que estaba cargando era de un turno que ya no existe
+        setShiftNotice('Tu turno se cerró mientras no usabas la app.')
+      }
+      setRefreshTrigger(prev => prev + 1)
+    } catch (err: unknown) {
+      console.warn('No se pudo comprobar el turno:', err)
+    } finally {
+      window.clearTimeout(release)
+      syncRef.current.running = false
+      setSyncingShift(false)
+    }
+  }, [tenant?.id, profile?.id, activeShiftId, shiftStatus, shiftLoading, lastClosedShift])
+
+  useEffect(() => {
+    const onReturn = () => { if (document.visibilityState === 'visible') void syncShift() }
+    document.addEventListener('visibilitychange', onReturn)
+    window.addEventListener('pageshow', onReturn)
+    window.addEventListener('focus', onReturn)
+    return () => {
+      document.removeEventListener('visibilitychange', onReturn)
+      window.removeEventListener('pageshow', onReturn)
+      window.removeEventListener('focus', onReturn)
+    }
+  }, [syncShift])
+
   const totalEarningsToday = todayLogs.reduce((sum, log) => sum + log.barber_earning, 0)
 
   const handleOpenShift = async () => {
@@ -329,7 +398,8 @@ export function Dashboard() {
       const result = (await safeJson(response)) as { shift: Shift } | null
       if (!result?.shift) throw new Error('Respuesta inválida del servidor al abrir turno')
       // Update local state
-      setShiftStatus('open')
+      setShiftStatus(result.shift.status) // puede devolver uno que ya estaba pausado
+      setShiftNotice(null)
       setCurrentShift(result.shift)
       setActiveShiftId(result.shift.id)
       setRefreshTrigger(prev => prev + 1) // Trigger reload of logs/services
@@ -471,6 +541,10 @@ export function Dashboard() {
       setWizardError('Seleccioná al menos un servicio o un producto.')
       return
     }
+    if (syncingShift) {
+      setWizardError('Estamos comprobando tu turno. Probá de nuevo en un momento.')
+      return
+    }
     if (shiftStatus !== 'open') {
       setWizardError('No hay un turno abierto. Inicia un turno para registrar servicios.')
       return
@@ -510,6 +584,7 @@ export function Dashboard() {
           errorPayload,
           `Error al registrar atención (HTTP ${response.status})`
         )
+        if ((errorPayload as { code?: string } | null)?.code === 'SHIFT_NOT_OPEN') throw new ShiftNotOpenError(message)
         throw new Error(message)
       }
 
@@ -524,6 +599,12 @@ export function Dashboard() {
       setTimeout(() => setSuccessMessage(null), 5000)
     } catch (err: unknown) {
       console.error('Error confirming attention:', err)
+      if (err instanceof ShiftNotOpenError) {
+        resetWizard()
+        setShiftNotice('Tu turno ya no estaba abierto y esta venta no se guardó. Iniciá o reanudá el turno y volvé a cargarla.')
+        setRefreshTrigger(prev => prev + 1)
+        return
+      }
       const errorMessage = err instanceof Error ? err.message : 'Error al registrar atención'
       // Show the error BOTH inline (inside the modal, where the user is looking) AND
       // at the page level (visible after they close the modal). The wizard stays open
@@ -636,6 +717,17 @@ export function Dashboard() {
           </p>
         </div>
       </div>
+
+      {(shiftNotice || (shiftStatus === 'no_shift' && lastClosedShift?.close_source === 'auto')) && (
+        <div role="status" data-testid="shift-notice" style={{ background: C.amberBg, border: '1px solid #FDE68A', borderRadius: '14px', padding: '14px 16px', marginTop: '16px', color: '#78350F', fontFamily: fontBody, fontSize: '14px', lineHeight: 1.45 }}>
+          {shiftNotice && <div style={{ fontWeight: 600 }}>{shiftNotice}</div>}
+          {shiftStatus === 'no_shift' && lastClosedShift?.close_source === 'auto' && (
+            <div style={{ marginTop: shiftNotice ? '6px' : 0 }}>
+              Tu turno del {new Date(lastClosedShift.started_at).toLocaleDateString('es-AR', { weekday: 'long', day: 'numeric', month: 'long', timeZone: 'America/Argentina/Buenos_Aires' })} se cerró automáticamente: {lastClosedShift.total_services} {lastClosedShift.total_services === 1 ? 'servicio' : 'servicios'} y ${lastClosedShift.barber_earnings.toLocaleString('es-AR')} para vos.
+            </div>
+          )}
+        </div>
+      )}
 
       {/* Shift control card */}
       <div style={{ background: '#fff', border: `1px solid ${C.borderLt}`, borderRadius: '16px', padding: '20px', marginTop: '16px', boxShadow: '0 1px 2px rgba(15,23,42,0.04)' }}>
@@ -853,11 +945,12 @@ export function Dashboard() {
         {shiftStatus === 'open' ? (
           <button
             className="barber-primary"
+            disabled={syncingShift}
             onClick={() => { setSelectedServices([]); setSelectedProducts([]); setProductQty({}); setWizardPaymentChosen(false); setWizardTip(''); setWizardTipEnabled(false); setWizardError(null); setWizardStep(1) }}
-            style={{ width: '100%', height: '56px', background: `linear-gradient(135deg, ${C.blue} 0%, ${C.blueBright} 100%)`, color: '#fff', fontFamily: fontBody, fontWeight: 600, fontSize: '16px', letterSpacing: '0.01em', border: 'none', borderRadius: '14px', cursor: 'pointer', display: 'flex', alignItems: 'center', justifyContent: 'center', gap: '8px', boxShadow: '0 6px 16px rgba(37,99,235,0.28)' }}
+            style={{ width: '100%', height: '56px', background: `linear-gradient(135deg, ${C.blue} 0%, ${C.blueBright} 100%)`, color: '#fff', fontFamily: fontBody, fontWeight: 600, fontSize: '16px', letterSpacing: '0.01em', border: 'none', borderRadius: '14px', cursor: syncingShift ? 'wait' : 'pointer', opacity: syncingShift ? 0.7 : 1, display: 'flex', alignItems: 'center', justifyContent: 'center', gap: '8px', boxShadow: '0 6px 16px rgba(37,99,235,0.28)' }}
           >
             <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="#fff" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round"><path d="M12 5v14M5 12h14" /></svg>
-            Registrar cliente
+            {syncingShift ? 'Comprobando tu turno...' : 'Registrar cliente'}
           </button>
         ) : (
           <div>
