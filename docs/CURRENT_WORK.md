@@ -1,15 +1,25 @@
 # Barberos — Endurecimiento precomercial
 
-## Estado (22/12/2026, `feature/automatic-shift-close`: P-11 y cierre automático)
-**El PR #31 ya está en producción** desde el 22/12/2026 (`a0abac4`, con `void_attention_cents` y `signup_hourly_cap` aplicadas; la prueba de 15 días no). Lo que sigue es de esta rama, creada desde `866c90a` y al día con `a0abac4`: con PR abierto, sin fusionar ni publicar; sus migraciones no están aplicadas y el programador no está activado. Detalle técnico, publicación y reversión: `docs/AUTO_CLOSE.md`.
+## Circuito de cobro (23/12/2026, rama `fix/payment-flow`)
+Con PR abierto, sin fusionar ni publicar. Integra la versión publicada el 23/12 (`4296171`). No lleva migraciones ni cambia precios, vencimientos o pagos existentes.
+
+- **Aviso repetido de un pago viejo.** Podía devolver el vencimiento a una fecha anterior y quitar meses pagados. Ahora un pago registrado solo completa lo que falte; nunca acorta.
+- **Base caída al recibir el aviso.** Se respondía "ignorado" y Mercado Pago no volvía a avisar. Ahora se pide reintento.
+- **Dos pagos simultáneos.** Se pisaban y se perdía un mes. Ahora el segundo reintenta y suma el suyo.
+- **Vuelta del checkout.** La pantalla decía "cuenta activada" sin comprobarlo. Ahora `confirm-payment` consulta el pago en Mercado Pago, verifica que sea de esa barbería y lo acredita; si no puede, pide no volver a pagar.
+- **Precio.** `MP_PRICE_ARS` se rechaza si no es un entero de 1000 o más (`30.000` se leía como 30).
+- **Pruebas.** `test-payment-flow` (12) y `e2e-payment` (4), con Mercado Pago simulado. Falta un cobro real de punta a punta.
+
+## P-11 y cierre automático: publicado el 23/12/2026 (PR #32, `4296171`)
+**En producción**, con sus dos migraciones aplicadas. El cierre automático está apagado en todas las barberías y el programador no está activado: encenderlo requiere otra autorización. Los registros quedaron idénticos. Falta observar el primer cierre real. Detalle técnico y reversión: `docs/AUTO_CLOSE.md`.
 
 - **P-11 · Turno en cero.** Cerrar el día antes que el turno dejaba el turno en $0. Ahora hay una sola función que suma las ventas guardadas, cuenta las que ya cerró el día y no reescribe un turno cerrado. Repetir el cierre del día tampoco reemplaza el resumen por ceros. Las comisiones no se recalculan.
 - **Pantallas del barbero.** "Mi día" y "Mi Resumen" siguen contando las ventas después de cerrar el día. Al volver a la app se comprueba el turno antes de permitir otra venta.
 - **Cierre automático.** Configurable por barbería (activado, hora, tiempo sin uso) y apagado por defecto. Corre dentro de la base con Supabase Cron, sin direcciones públicas ni claves. Si los importes no coinciden, el turno queda abierto y el dueño ve un aviso en Inicio.
 - **Revisión propia posterior a `a7e3cdd` (no reemplaza una auditoría independiente).** R-14: un aviso sin resolver podía desaparecer del Inicio del dueño entre muchos cierres nuevos. R-15: si el turno se cerraba solo antes de medianoche, no se podía abrir otro ese día. R-16: faltaba un índice y la tarea se volvía lenta con mucho volumen. R-17: faltaban dos permisos en el script que enciende el programador. R-18: sin horario del local cargado, el cierre automático podía cerrar con el local abierto; ahora no cierra y avisa. Los cinco, corregidos y probados.
-- **Migraciones nuevas, sin aplicar:** `20261224090000_shift_close_core.sql` y `20261224100000_auto_close_shifts.sql`. Van antes que el código de esta rama.
+- **Migraciones aplicadas:** `20261224090000_shift_close_core.sql` y `20261224100000_auto_close_shifts.sql`.
 
-Próxima acción: **publicar esta rama el 23/12/2026 con el local cerrado, respaldo confirmado y el cierre automático apagado** (autorizado por Fernando). No tuvo auditoría independiente: hubo dos revisiones propias. Hasta publicarla, en producción hay que cerrar primero el turno y después el día.
+Próxima acción: observar el primer cierre real y, con autorización, publicar `fix/payment-flow`. No tuvo auditoría independiente: hubo dos revisiones propias. Ya no hace falta cerrar el turno antes que el día.
 
 ## Estado anterior (22/12/2026, cierre técnico definitivo)
 Sobre la auditoría final de OpenAI a `b172421`. Sin fusionar ni publicar; ninguna migración aplicada. Después de esto el desarrollo queda congelado hasta la publicación autorizada.

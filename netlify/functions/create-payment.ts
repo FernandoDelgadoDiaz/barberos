@@ -91,9 +91,10 @@ export const handler = async (event: NetlifyFunctionEvent) => {
       }
     }
 
-    // Precio configurable via variable de entorno (fallback 30000 ARS)
+    // Precio configurable via variable de entorno (fallback 30000 ARS). El mínimo ataja
+    // un valor mal escrito: '30.000' se lee como 30 y cobraría $30.
     const price = Number(process.env.MP_PRICE_ARS ?? '30000')
-    if (!Number.isFinite(price) || price <= 0) {
+    if (!Number.isInteger(price) || price < 1000) {
       console.error('Invalid MP_PRICE_ARS:', process.env.MP_PRICE_ARS)
       return {
         statusCode: 500,
@@ -131,7 +132,9 @@ export const handler = async (event: NetlifyFunctionEvent) => {
       ],
       external_reference: tenantId,
       metadata: { tenant_id: tenantId },
-      notification_url: `${SITE_URL}/api/mp-webhook`,
+      // Solo webhooks: los avisos viejos (IPN) no se pueden validar con la clave secreta,
+      // rebotan con 401 y MP los repite sin fin.
+      notification_url: `${SITE_URL}/api/mp-webhook?source_news=webhooks`,
       back_urls: {
         success: `${SITE_URL}/pago/exito`,
         pending: `${SITE_URL}/pago/pendiente`,

@@ -39,6 +39,7 @@ Independiente de `is_active` (suspensión manual superadmin) y de `is_exempt_tri
 |---|---|---|
 | `create-payment.ts` | owner | Crea Preference en MP (`POST /checkout/preferences`), guarda `mp_preference_id`, devuelve `init_point` y el precio |
 | `mp-webhook.ts` | público (MP) | Recibe notificación, **re-consulta** `GET /v1/payments/{id}` (fuente de verdad), si `approved`: inserta en `subscription_payments` (idempotente), extiende `subscription_ends_at = max(actual, now()) + 1 mes`, `status='active'`. Responde 200 |
+| `confirm-payment.ts` | owner | Al volver del checkout, consulta el pago en MP y lo acredita si es de su barbería. Comparte `netlify/shared/subscriptionPayment.ts` con el webhook |
 | `cron-subscriptions.ts` | scheduled (diaria) | Transiciona estados: vencido → `grace_period`; vencido + gracia → `suspended`. Avisos "vence en 5 días" |
 | `admin-extend-subscription.ts` | superadmin | Registro manual de pago: +1 mes y `active` (fallback si el webhook falla o se cobra por fuera) |
 
